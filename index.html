@@ -166,7 +166,7 @@ function storageSet(key, value){
 
 /* Shared backend: Google Apps Script + Google Sheet */
 // Shown on the login screen and in the sidebar, so it is easy to tell which build is actually live.
-const APP_VERSION = '2026.10.19-F 完整日期時間';
+const APP_VERSION = '2026.10.19-G 名單顯示累計播放秒數';
 const API_URL = 'https://script.google.com/macros/s/AKfycbzECIWlnmrXBzrZUNwLVyxF7geQMGJK-QddoeWCzd5WtEDMdixD3sKhKKKYT2owa5LJcQ/exec';
 let __jsonpCounter = 0;
 function jsonpRequest(params, ms){
@@ -934,6 +934,12 @@ function showQuizAttemptDetail(staffId, courseId, idx){
 function currentUser(){ return STATE.staff.find(s=>s.id===STATE.currentUserId) || STATE.staff[0]; }
 function userProgress(staffId){ return STATE.progress[staffId] || {}; }
 // Every time shown anywhere (watch / quiz / notification / last login / data updated …) uses the full date: 2026/10/16 11:31
+function fmtDuration(sec){
+  sec = Math.round(sec||0);
+  if(sec < 60) return sec + ' 秒';
+  const m = Math.floor(sec/60), r = sec % 60;
+  return m + ' 分' + (r? ' ' + r + ' 秒' : '');
+}
 function fmtTime(iso){
   if(!iso) return '-';
   const d = new Date(iso);
@@ -1018,9 +1024,9 @@ function courseRosterTableHtml(course, watchedLabel){
             return `<tr>
               ${canMark? `<td><input type="checkbox" class="rosterPick" value="${s.id}" data-watched="${watched?1:0}"></td>` : ''}
               <td>${escapeHtml(s.name)}</td>
-              <td>${escapeHtml(s.dept||'-')}</td>
+              <td style="white-space:nowrap;">${escapeHtml(s.dept||'-')}</td>
               <td>${watched? '<span class="pill ok">已'+watchedLabel+'</span>'+(marked? ' <span class="muted" style="font-size:11px;">管理員補記</span>':'') : '<span class="pill off">未'+watchedLabel+'</span>'}</td>
-              <td class="muted">${marked? '補記 '+fmtTime(p.adminMarkedAt) : fmtTime(p&&p.lastWatchedAt)}</td>
+              <td class="muted">${marked? '補記 '+fmtTime(p.adminMarkedAt) : fmtTime(p&&p.lastWatchedAt)}${(!marked && !watched && p && p.watchSeconds>0)? '<div style="font-size:11px;color:var(--warn);white-space:normal;max-width:230px;line-height:1.5;">累計播放 '+fmtDuration(p.watchSeconds)+(p.watchSeconds>=20? ',已達標卻未標記(可能紀錄遺失,請補記)' : ',未滿 20 秒')+'</div>' : ''}</td>
               <td>${quizStatus}</td>
               <td class="muted">${fmtTime(p&&p.quizSubmittedAt)}</td>
               <td><span class="pill ${complete?'ok':'off'}">${complete?'完成':'未完成'}</span></td>
@@ -1028,6 +1034,12 @@ function courseRosterTableHtml(course, watchedLabel){
           }).join('') || `<tr><td colspan="${canMark?8:7}" class="empty">目前沒有人被指派這堂課</td></tr>`}
         </tbody>
       </table>
+      <div class="muted" style="font-size:12px;margin-top:10px;line-height:1.7;">
+        ${watchedLabel==='觀看'
+          ? 'ℹ️ 「已觀看」的條件:累計播放滿 20 秒,或影片播放到結尾。「觀看時間」是最近一次播放的時間,所以播放不到 20 秒的人會顯示「未觀看,但有時間」。'
+          : 'ℹ️ 「已閱讀」是同仁按下「我已閱讀完成」才會標記。'}
+        ${(course.quiz && course.quiz.length)? '有測驗的課,是否「完成」只看測驗有沒有通過,不要求一定要看過影片。' : ''}
+      </div>
     </div>
   `;
 }

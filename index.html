@@ -166,7 +166,7 @@ function storageSet(key, value){
 
 /* Shared backend: Google Apps Script + Google Sheet */
 // Shown on the login screen and in the sidebar, so it is easy to tell which build is actually live.
-const APP_VERSION = '2026.10.19-G 名單顯示累計播放秒數';
+const APP_VERSION = '2026.12.07-H 離職人員管理';
 const API_URL = 'https://script.google.com/macros/s/AKfycbzECIWlnmrXBzrZUNwLVyxF7geQMGJK-QddoeWCzd5WtEDMdixD3sKhKKKYT2owa5LJcQ/exec';
 let __jsonpCounter = 0;
 function jsonpRequest(params, ms){
@@ -563,7 +563,7 @@ async function initApp(skipWarning){
     ];
     await saveStaff(STATE.staff);
   }
-  STATE.currentUserId = (lastUserId && STATE.staff.find(s=>s.id===lastUserId))? lastUserId : STATE.staff[0].id;
+  STATE.currentUserId = (lastUserId && activeStaff().find(s=>s.id===lastUserId))? lastUserId : (activeStaff()[0] || STATE.staff[0]).id;
   if(STATE.courses.length>0) STATE.selectedCourseId = STATE.courses[0].id;
   showLoginGate();
 }
@@ -591,7 +591,7 @@ function showLoadErrorGate(err){
 }
 
 function isAdmin(){
-  const hasAnyAdmin = STATE.staff.some(s=>s.role==='admin');
+  const hasAnyAdmin = activeStaff().some(s=>s.role==='admin');
   if(!hasAnyAdmin) return true; // fail-safe: never lock everyone out if no admin is set
   const u = currentUser();
   if(!u || u.role!=='admin') return false;
@@ -656,8 +656,14 @@ function staffSubCategory(s){
 }
 // Groups people by department, then by position, so everyone with the same role sits together.
 // Departments/positions keep the order they first appeared in; admins come first; within a group the original order is kept.
+function isResigned(s){ return !!(s && s.resigned); }
+function activeStaff(){ return STATE.staff.filter(s=>!isResigned(s)); }
+function resignedStaff(){ return STATE.staff.filter(isResigned); }
+function activeAdminCount(){ return STATE.staff.filter(s=>!isResigned(s) && s.role==='admin').length; }
+function todayIso(){ const d=new Date(); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
+function fmtDateOnly(v){ return v? String(v).slice(0,10).replace(/-/g,'/') : '-'; }
 function sortedStaff(list){
-  const src = list || STATE.staff;
+  const src = list || activeStaff();
   const deptOrder = [];
   const subOrder = {};
   STATE.staff.forEach(s=>{
@@ -678,7 +684,7 @@ function sortedStaff(list){
 }
 
 function loginDepartments(){
-  const set = new Set(STATE.staff.map(staffDept));
+  const set = new Set(activeStaff().map(staffDept));
   const arr = Array.from(set);
   arr.sort((a,b)=>{
     if(a==='管理部') return -1;
@@ -691,7 +697,7 @@ function loginDepartments(){
 function renderLoginGateContent(){
   const gate = document.getElementById('loginGate');
   const depts = loginDepartments();
-  const currentStaff = STATE.staff.find(s=>s.id===STATE.currentUserId);
+  const currentStaff = activeStaff().find(s=>s.id===STATE.currentUserId);
   const defaultDept = currentStaff? staffDept(currentStaff) : depts[0];
   gate.innerHTML = `
     <div class="login-card">
@@ -722,13 +728,13 @@ function renderLoginGateContent(){
 function updateLoginCategoryOptions(){
   const dept = document.getElementById('loginDeptSelect').value;
   const wrap = document.getElementById('loginCategoryWrap');
-  const inDept = STATE.staff.filter(s=>staffDept(s)===dept);
+  const inDept = activeStaff().filter(s=>staffDept(s)===dept);
   const cats = Array.from(new Set(inDept.map(staffSubCategory)));
   if(cats.length<=1){
     wrap.innerHTML = `<input type="hidden" id="loginCategorySelect" value="${cats[0]? escapeHtml(cats[0]):''}">`;
   } else {
     cats.sort((a,b)=>a.localeCompare(b, 'zh-Hant'));
-    const currentStaff = STATE.staff.find(s=>s.id===STATE.currentUserId);
+    const currentStaff = activeStaff().find(s=>s.id===STATE.currentUserId);
     const defaultCat = (currentStaff && staffDept(currentStaff)===dept)? staffSubCategory(currentStaff) : cats[0];
     wrap.innerHTML = `
       <label class="login-label">請選擇身分類別</label>
@@ -745,7 +751,7 @@ function updateLoginUserOptions(){
   const catEl = document.getElementById('loginCategorySelect');
   const cat = catEl? catEl.value : '';
   const sel = document.getElementById('loginUserSelect');
-  const matching = STATE.staff.filter(s=> staffDept(s)===dept && staffSubCategory(s)===cat);
+  const matching = activeStaff().filter(s=> staffDept(s)===dept && staffSubCategory(s)===cat);
   sel.innerHTML = matching.map(s=>`<option value="${s.id}" ${s.id===STATE.currentUserId?'selected':''}>${escapeHtml(s.name)}</option>`).join('');
 }
 
@@ -772,7 +778,7 @@ function updateLoginFieldsVisibility(){
   } else {
     emailWrap.innerHTML = '';
   }
-  const hasAnyAdmin = STATE.staff.some(s=>s.role==='admin');
+  const hasAnyAdmin = activeStaff().some(s=>s.role==='admin');
   pwWrap.innerHTML = (hasAnyAdmin && staffObj && staffObj.role==='admin')
     ? `<label class="login-label">請輸入管理員密碼</label><input type="password" id="loginPasswordInput" class="field" style="width:100%;" placeholder="管理員密碼">`
     : '';
@@ -790,6 +796,7 @@ async function attemptLoginInner(){
   const staffObj = STATE.staff.find(s=>s.id===sel.value);
   const errEl = document.getElementById('loginError');
   if(!staffObj) return;
+  if(isResigned(staffObj)){ errEl.textContent = '此帳號已停用(離職)。'; errEl.style.display = ''; return; }
   const trusted = isDeviceTrusted(staffObj.id);
   if(staffObj.email && !trusted){
     const emailInput = document.getElementById('loginEmailInput');
@@ -804,7 +811,7 @@ async function attemptLoginInner(){
       setDeviceTrusted(staffObj.id, true);
     }
   }
-  const hasAnyAdmin = STATE.staff.some(s=>s.role==='admin');
+  const hasAnyAdmin = activeStaff().some(s=>s.role==='admin');
   STATE.adminToken = '';
   if(hasAnyAdmin && staffObj.role==='admin'){
     const pwInput = document.getElementById('loginPasswordInput');
@@ -984,8 +991,8 @@ function staffForCourse(course){
   if(!course) return [];
   const hasDeptTargets = course.targetDepts && course.targetDepts.length>0;
   const hasStaffTargets = course.targetStaffIds && course.targetStaffIds.length>0;
-  if(!hasDeptTargets && !hasStaffTargets) return STATE.staff;
-  return STATE.staff.filter(s=>{
+  if(!hasDeptTargets && !hasStaffTargets) return activeStaff();
+  return activeStaff().filter(s=>{
     const deptMatch = hasDeptTargets && course.targetDepts.includes(s.dept);
     const staffMatch = hasStaffTargets && course.targetStaffIds.includes(s.id);
     return deptMatch || staffMatch;
@@ -1242,7 +1249,7 @@ async function refreshData(btn){
     STATE.lockingEnabled = data.lockingEnabled;
     STATE.loadedAt = Date.now();
     const me = STATE.staff.find(s=>s.id===STATE.currentUserId);
-    if(!me){ alert('你的帳號已經不在人員名單裡,請重新登入。'); showLoginGate(); return; }
+    if(!me || isResigned(me)){ alert('你的帳號已經不在人員名單裡或已停用,請重新登入。'); showLoginGate(); return; }
     if(me.role!=='admin'){ STATE.adminToken = ''; STATE.adminAuthed = false; } // no longer an admin: drop the pass
     if(STATE.view==='quiz' && !STATE.quizResult) STATE.quizAnswers = {};
     closeModal();
@@ -1640,14 +1647,14 @@ async function toggleLocking(btn){
 }
 
 function renderDashboard(){
-  const totalStaff = STATE.staff.length;
+  const totalStaff = activeStaff().length;
   const totalCourses = STATE.courses.filter(c=>isPublished(c) && courseTab(c)==='course').length;
   const totalDocs = STATE.courses.filter(c=>isPublished(c) && courseTab(c)==='doc').length;
   const draftCount = STATE.courses.filter(c=>!isPublished(c)).length;
   let totalAssignments=0, totalCompleted=0, pendingQuiz=0;
   const notStartedByCourse = {};
   const pendingQuizByCourse = {};
-  STATE.staff.forEach(s=>{
+  activeStaff().forEach(s=>{
     coursesForStaff(s).forEach(c=>{
       totalAssignments++;
       const p = userProgress(s.id)[c.id];
@@ -1910,7 +1917,7 @@ function selectVideo(idx){ STATE.selectedVideoIndex=idx; render(); }
 
 function courseFormInnerHtml(c, requireVideo){
   c = c || {title:'', desc:''};
-  const depts = [...new Set(STATE.staff.map(s=>s.dept).filter(Boolean))];
+  const depts = [...new Set(activeStaff().map(s=>s.dept).filter(Boolean))];
   const targetDepts = c.targetDepts || [];
   const quizExemptDepts = c.quizExemptDepts || [];
   const chk = (cls, val, checked, label) => `<label style="display:flex;align-items:center;gap:5px;font-size:13px;border:1px solid var(--border);padding:6px 10px;border-radius:8px;cursor:pointer;"><input type="checkbox" class="${cls}" value="${val}" ${checked?'checked':''}> ${label}</label>`;
@@ -1993,7 +2000,7 @@ function courseFormInnerHtml(c, requireVideo){
     <div class="muted" style="margin:8px 0;">通知主管(選填;此課程未達標時週報要通知的人,可複選;都不勾則用預設通知信箱)</div>
     <div id="notifyManagerChecklist" style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px;">
       ${(()=>{
-        const managers = STATE.staff.filter(s=>s.isManager && s.email);
+        const managers = activeStaff().filter(s=>s.isManager && s.email);
         if(!managers.length) return '<span class="muted">尚無標記為「主管」且有填Email的人員,請先在「人員管理」勾選</span>';
         const currentEmails = (c.notifyEmails||'').split(',').map(e=>e.trim().toLowerCase()).filter(Boolean);
         return managers.map(a=>chk('notifyManagerCheck', escapeHtml(a.email), currentEmails.includes(a.email.trim().toLowerCase()), escapeHtml(a.name))).join('');
@@ -2031,7 +2038,7 @@ function renderPersonChecklist(kind){
   const filterVal = filterEl.value;
   const container = document.getElementById(kind+'Checklist');
   const set = personSet(kind);
-  const filtered = filterVal? STATE.staff.filter(s=>s.dept===filterVal) : [];
+  const filtered = filterVal? activeStaff().filter(s=>s.dept===filterVal) : [];
   container.innerHTML = filtered.length
     ? filtered.map(s=>`<label style="display:flex;align-items:center;gap:5px;font-size:13px;border:1px solid var(--border);padding:6px 10px;border-radius:8px;cursor:pointer;"><input type="checkbox" onchange="togglePersonCheck('${kind}','${s.id}', this.checked)" ${set.has(s.id)?'checked':''}> ${escapeHtml(s.name)}</label>`).join('')
     : (filterVal? '<span class="muted">此部門尚無人員</span>' : '<span class="muted">請先在上方選擇部門</span>');
@@ -2672,7 +2679,31 @@ async function submitQuiz(btn, courseId){
 }
 
 /* ---------- Staff ---------- */
+function staffRowHtml(s, resigned){
+  const myCourses = coursesForStaff(s);
+  const total = myCourses.length;
+  let done=0;
+  myCourses.forEach(c=>{ if(isCourseComplete(s.id, c.id)) done++; });
+  const pct = total? Math.round(done/total*100):0;
+  const lastLogin = userProgress(s.id)._lastLogin;
+  return `<tr ${(!resigned && s.isManager)? 'style="background:var(--accent-soft);"':''}>
+    <td>${escapeHtml(s.name)} ${s.isManager? '<span class="pill tag">主管</span>':''}</td>
+    <td>${escapeHtml(s.dept||'-')}</td>
+    <td>${escapeHtml(s.email||'-')}</td>
+    <td><span class="pill ${s.role==='admin'?'admin':'off'}">${s.role==='admin'?'管理員':'一般人員'}</span></td>
+    ${resigned? `<td class="muted" style="white-space:nowrap;">${fmtDateOnly(s.resignedAt)}</td>` : ''}
+    <td class="muted">${fmtTime(lastLogin)}</td>
+    <td><span class="pill ${pct>=100?'ok':(pct>0?'part':'off')}">${pct}%</span></td>
+    <td style="white-space:nowrap;">${resigned
+      ? `<button class="icon-btn" onclick="showResignedRecord('${s.id}')">學習紀錄</button> <button class="icon-btn" onclick="showEditStaffForm('${s.id}')">編輯</button> <button class="icon-btn" onclick="restoreStaff(this,'${s.id}')">復職</button> <button class="icon-btn" onclick="deleteStaff(this,'${s.id}')">刪除</button>`
+      : `<button class="icon-btn" onclick="showEditStaffForm('${s.id}')">編輯</button>`}</td>
+  </tr>`;
+}
+function toggleResignedSection(){ STATE.showResigned = !STATE.showResigned; render(); }
 function renderStaff(){
+  const active = sortedStaff();
+  const gone = resignedStaff().slice().sort((a,b)=> String(b.resignedAt||'').localeCompare(String(a.resignedAt||'')));
+  const open = !!STATE.showResigned;
   return `
   <div class="topbar">
     <h1>人員管理</h1>
@@ -2680,31 +2711,41 @@ function renderStaff(){
   </div>
   <div id="addStaffFormWrap"></div>
   <div class="card">
-    <div class="muted" style="margin-bottom:12px;">每位管理員的密碼各自獨立,可在下方點「編輯」個別設定或修改。</div>
+    <div class="muted" style="margin-bottom:12px;">在職 ${active.length} 位。每位管理員的密碼各自獨立,可在下方點「編輯」個別設定或修改。人員離職請按「編輯」,把「在職狀態」改成離職,不要直接刪除。</div>
     <table>
       <thead><tr><th>姓名</th><th>部門/職稱</th><th>Email</th><th>身分</th><th>最後登入</th><th>整體完成率</th><th></th></tr></thead>
       <tbody>
-        ${sortedStaff().map(s=>{
-          const myCourses = coursesForStaff(s);
-          const total = myCourses.length;
-          let done=0;
-          myCourses.forEach(c=>{ if(isCourseComplete(s.id, c.id)) done++; });
-          const pct = total? Math.round(done/total*100):0;
-          const lastLogin = userProgress(s.id)._lastLogin;
-          return `<tr ${s.isManager? 'style="background:var(--accent-soft);"':''}>
-            <td>${escapeHtml(s.name)} ${s.isManager? '<span class="pill tag">主管</span>':''}</td>
-            <td>${escapeHtml(s.dept||'-')}</td>
-            <td>${escapeHtml(s.email||'-')}</td>
-            <td><span class="pill ${s.role==='admin'?'admin':'off'}">${s.role==='admin'?'管理員':'一般人員'}</span></td>
-            <td class="muted">${fmtTime(lastLogin)}</td>
-            <td><span class="pill ${pct>=100?'ok':(pct>0?'part':'off')}">${pct}%</span></td>
-            <td><button class="icon-btn" onclick="showEditStaffForm('${s.id}')">編輯</button> <button class="icon-btn" onclick="deleteStaff(this,'${s.id}')">刪除</button></td>
-          </tr>`;
-        }).join('')}
+        ${active.map(s=>staffRowHtml(s,false)).join('') || '<tr><td colspan="7" class="empty">尚無在職人員</td></tr>'}
       </tbody>
     </table>
   </div>
+  <div class="card" style="margin-top:16px;">
+    <div onclick="toggleResignedSection()" style="cursor:pointer;display:flex;align-items:center;justify-content:space-between;">
+      <div class="section-title" style="margin:0;">離職人員(${gone.length} 位)</div>
+      <span class="pill off">${open? '▲ 收合' : '▼ 展開'}</span>
+    </div>
+    ${open? `
+      <div class="muted" style="margin:10px 0;line-height:1.6;">離職人員無法登入,也不會出現在課程名單、完成率、通知與週報裡,學習紀錄完整保留。回任請按「復職」。「刪除」會連學習紀錄一併永久清除,請謹慎使用。</div>
+      <table>
+        <thead><tr><th>姓名</th><th>部門/職稱</th><th>Email</th><th>身分</th><th>離職日期</th><th>最後登入</th><th>整體完成率</th><th></th></tr></thead>
+        <tbody>
+          ${gone.map(s=>staffRowHtml(s,true)).join('') || '<tr><td colspan="8" class="empty">目前沒有離職人員</td></tr>'}
+        </tbody>
+      </table>` : ''}
+  </div>
   `;
+}
+function showResignedRecord(id){
+  const s = STATE.staff.find(x=>x.id===id);
+  if(!s) return;
+  const rows = STATE.courses.filter(isPublished).map(c=>{
+    const p = userProgress(id)[c.id];
+    if(!p) return '';
+    const quiz = (typeof p.quizScore==='number')? `<span class="pill ${p.quizPassed?'ok':'warn'}">${p.quizScore}分</span> <button class="icon-btn" onclick="showQuizDetailModal('${id}','${c.id}')">詳情</button>` : '<span class="muted">-</span>';
+    return `<tr><td>${escapeHtml(c.title)}</td><td class="muted">${fmtTime(p.lastWatchedAt)}</td><td>${quiz}</td><td class="muted">${fmtTime(p.quizSubmittedAt)}</td></tr>`;
+  }).filter(Boolean).join('');
+  const body = rows? `<table><thead><tr><th>課程/資料</th><th>最近觀看</th><th>測驗</th><th>測驗時間</th></tr></thead><tbody>${rows}</tbody></table>` : '<div class="empty">沒有學習紀錄</div>';
+  showModal(`${escapeHtml(s.name)} 的學習紀錄<div class="muted" style="font-weight:400;margin-top:4px;">離職日期:${fmtDateOnly(s.resignedAt)}</div>`, body);
 }
 function staffFormHtml(s){
   s = s || {name:'', dept:'', email:'', role:'staff'};
@@ -2729,6 +2770,15 @@ function staffFormHtml(s){
       <input type="checkbox" id="staffFormIsManager" ${s.isManager?'checked':''}>
       主管(可在課程的「通知主管」清單中被選取,不需要是管理員身分)
     </label>
+    ${s.id? `
+    <div class="form-row" style="align-items:center;">
+      <label style="font-size:13px;font-weight:700;">在職狀態</label>
+      <select class="field" id="staffFormStatus" style="max-width:140px;" onchange="document.getElementById('staffFormResignedAtWrap').style.display = this.value==='resigned'? '' : 'none'">
+        <option value="active" ${!s.resigned?'selected':''}>在職</option>
+        <option value="resigned" ${s.resigned?'selected':''}>離職</option>
+      </select>
+      <span id="staffFormResignedAtWrap" style="display:${s.resigned?'':'none'};font-size:13px;">離職日期 <input type="date" id="staffFormResignedAt" class="field" value="${escapeHtml(s.resignedAt||todayIso())}"></span>
+    </div>` : ''}
   `;
 }
 function toggleStaffPasswordField(){
@@ -2773,7 +2823,11 @@ function readStaffForm(){
   const password = document.getElementById('staffFormPassword')? document.getElementById('staffFormPassword').value : '';
   const canViewRoster = document.getElementById('staffFormCanViewRoster').checked;
   const isManager = document.getElementById('staffFormIsManager').checked;
-  return {name, dept, email, role, password, canViewRoster, isManager};
+  const stEl = document.getElementById('staffFormStatus');
+  const resigned = !!(stEl && stEl.value==='resigned');
+  const raEl = document.getElementById('staffFormResignedAt');
+  const resignedAt = resigned? ((raEl && raEl.value) || todayIso()) : '';
+  return {name, dept, email, role, password, canViewRoster, isManager, resigned, resignedAt};
 }
 async function submitNewStaff(btn){
   const f = readStaffForm();
@@ -2809,7 +2863,21 @@ async function submitEditStaff(btn, id){
   const s = latest.find(x=>x.id===id);
   if(!s){ alert('找不到這位人員,可能已被其他人刪除,請重新整理頁面。'); restore(); return; }
   const hadPassword = !!(s.password || s.hasPassword);
+  const wasResigned = !!s.resigned;
+  const adminsBefore = latest.filter(x=>!x.resigned && x.role==='admin').length;
+  if(f.resigned && !wasResigned){
+    if(id===STATE.currentUserId){ alert('不能把目前登入中的自己設為離職,請換另一位管理員操作。'); restore(); return; }
+    const myMail = (f.email||'').trim().toLowerCase();
+    const notifyCount = myMail? STATE.courses.filter(c=>(c.notifyEmails||'').toLowerCase().split(',').map(e=>e.trim()).includes(myMail)).length : 0;
+    let msg = '確定要把「'+f.name+'」設為離職嗎?\n\n離職後他無法登入,也不會出現在名單、完成率與通知裡;學習紀錄會保留,隨時可以在「離職人員」區復職。';
+    if(notifyCount) msg += '\n\n⚠️ 他目前是 '+notifyCount+' 堂課的「通知主管」,離職後週報不會再寄給他,請記得到那些課程改勾其他主管。';
+    if(!confirm(msg)){ restore(); return; }
+  }
   s.name = f.name; s.dept = f.dept; s.email = f.email; s.role = f.role; s.canViewRoster = f.canViewRoster; s.isManager = f.isManager;
+  if(f.resigned){ s.resigned = true; s.resignedAt = f.resignedAt; } else { delete s.resigned; delete s.resignedAt; }
+  if(adminsBefore>=1 && latest.filter(x=>!x.resigned && x.role==='admin').length===0){
+    alert('系統至少要保留一位在職的管理員,所以這位不能設為離職,也不能降為一般人員。請先指定另一位管理員。'); restore(); return;
+  }
   if(f.role==='admin'){
     if(caps.auth){
       if(!f.password && !hadPassword){ alert('請為這位管理員設定專屬密碼'); restore(); return; }
@@ -2836,9 +2904,27 @@ async function submitEditStaff(btn, id){
 }
 
 
+async function restoreStaff(btn, id){
+  const s0 = STATE.staff.find(x=>x.id===id);
+  if(!s0 || !confirm('要讓「'+s0.name+'」復職嗎?復職後他可以重新登入,並回到名單與完成率裡。')) return;
+  const restore = lockBtn(btn, '處理中...');
+  let latest;
+  try{ latest = await loadStaff(); }catch(e){ dbAlert('無法連線到資料庫,請確認網路連線後再試一次。'); restore(); return; }
+  const s = latest.find(x=>x.id===id);
+  if(!s){ alert('找不到這位人員,請重新整理頁面。'); restore(); return; }
+  delete s.resigned; delete s.resignedAt;
+  const backup = STATE.staff;
+  STATE.staff = latest;
+  try{ await saveStaff(STATE.staff); }
+  catch(e){ STATE.staff = backup; dbAlert('無法儲存,請確認網路連線與管理員登入後再試一次。'); restore(); return; }
+  render();
+}
 async function deleteStaff(btn, id){
+  const target = STATE.staff.find(x=>x.id===id);
+  if(!target) return;
+  if(!isResigned(target)){ alert('請先到「編輯」把這位人員設為離職。離職人員會移到下方「離職人員」區,再從那裡處理。'); return; }
   if(STATE.staff.length<=1){ alert('至少需保留一位人員'); return; }
-  if(!confirm('確定刪除此人員?學習紀錄將一併移除。')) return;
+  if(!confirm('⚠️ 確定要永久刪除「'+target.name+'」嗎?\n\n他所有的觀看與測驗紀錄會一併清除,而且無法復原。\n\n如果只是離職,保留在離職人員區即可,不需要刪除。')) return;
   const restore = lockBtn(btn, '刪除中...');
   let latest;
   try{ latest = await loadStaff(); }catch(e){ dbAlert('無法連線到資料庫,請確認網路連線後再試一次。'); restore(); return; }
@@ -2847,7 +2933,7 @@ async function deleteStaff(btn, id){
   try{ await saveStaff(STATE.staff); }
   catch(e){ STATE.staff = latest; dbAlert('無法刪除人員,請確認網路連線與管理員登入後再試一次。'); restore(); return; }
   try{ await saveStaffProgress(id, {}); }catch(e){ console.error('清除學習紀錄失敗', e); }
-  if(STATE.currentUserId===id){ STATE.currentUserId = STATE.staff[0].id; await saveCurrentUser(STATE.currentUserId); }
+  if(STATE.currentUserId===id){ STATE.currentUserId = (activeStaff()[0]||STATE.staff[0]).id; await saveCurrentUser(STATE.currentUserId); }
   renderCurrentUserDisplay();
   updateNavVisibility();
   render();
@@ -2891,7 +2977,7 @@ function renderReports(){
     <div class="section-title" style="margin-top:0;">各課程觀看時數(全體累計)</div>
     ${STATE.courses.filter(isPublished).map(c=>{
       let totalSec=0;
-      STATE.staff.forEach(s=>{ const p=userProgress(s.id)[c.id]; if(p) totalSec += (p.watchSeconds||0); });
+      activeStaff().forEach(s=>{ const p=userProgress(s.id)[c.id]; if(p) totalSec += (p.watchSeconds||0); });
       const mins = Math.round(totalSec/60);
       const maxMin = 60;
       const pct = Math.min(100, Math.round(mins/maxMin*100));

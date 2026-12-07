@@ -166,7 +166,7 @@ function storageSet(key, value){
 
 /* Shared backend: Google Apps Script + Google Sheet */
 // Shown on the login screen and in the sidebar, so it is easy to tell which build is actually live.
-const APP_VERSION = '2026.12.07-J 自訂排序與同事進度';
+const APP_VERSION = '2026.12.07-K 排序即時反應';
 const API_URL = 'https://script.google.com/macros/s/AKfycbzECIWlnmrXBzrZUNwLVyxF7geQMGJK-QddoeWCzd5WtEDMdixD3sKhKKKYT2owa5LJcQ/exec';
 let __jsonpCounter = 0;
 function jsonpRequest(params, ms){
@@ -1234,54 +1234,58 @@ function courseMoveButtonsHtml(list, idx){
   const b = (ok, d, t) => `<button class="icon-btn" ${ok?'':'disabled style="opacity:.3;cursor:default;"'} title="${t}" onclick="event.stopPropagation();moveCourse(this,'${c.id}',${d})">${d<0?'▲':'▼'}</button>`;
   return `<span style="display:inline-flex;gap:2px;">${b(same(prev),-1,'往上移')}${b(same(next),1,'往下移')}</span>`;
 }
-let __moving = false;
-async function moveCourse(btn, id, dir){
-  if(__moving || !isAdmin()) return;
+// Reordering is applied on screen at once; the saves to the database run one after another in the background
+// (the first time, every course in that category gets a number, which can take a while on a slow connection).
+let __saveChain = Promise.resolve(), __pendingSaves = 0, __orderFailed = false;
+function updateOrderStatus(){
+  let el = document.getElementById('orderSaveStatus');
+  if(!el){
+    el = document.createElement('div');
+    el.id = 'orderSaveStatus';
+    el.style.cssText = 'position:fixed;right:18px;bottom:18px;z-index:9999;background:var(--accent);color:#fff;padding:10px 16px;border-radius:12px;font-size:13px;box-shadow:0 4px 16px rgba(0,0,0,.2);display:none;';
+    document.body.appendChild(el);
+  }
+  if(__pendingSaves>0){ el.textContent = '順序儲存中…(還剩 '+__pendingSaves+' 項,請先不要關閉頁面)'; el.style.display = ''; }
+  else { el.style.display = 'none'; }
+}
+function queueSave(label, fn){
+  __pendingSaves++; updateOrderStatus();
+  __saveChain = __saveChain.then(fn).catch(e=>{ __orderFailed = true; console.error('順序儲存失敗:'+label, e); }).then(()=>{
+    __pendingSaves--; updateOrderStatus();
+    if(__pendingSaves===0 && __orderFailed){
+      __orderFailed = false;
+      dbAlert('順序沒有完整儲存成功(畫面上看到的只是暫時的)。請確認網路連線與管理員登入後,按「🔄 重新載入資料」看實際結果,再調整一次。\n\n如果是「類別」的上下移一直失敗,可能是 Apps Script 還沒更新到新版(需重新貼上程式並重新部署)。');
+    }
+  });
+}
+function moveCourse(btn, id, dir){
+  if(!isAdmin()) return;
   const c0 = STATE.courses.find(x=>x.id===id);
   if(!c0) return;
   const tab = courseTab(c0);
   const list = listForTab(tab);
   const i = list.findIndex(x=>x.id===id);
-  const j = i + dir;
-  const other = list[j];
+  const other = list[i + dir];
   if(i<0 || !other || courseCategory(other)!==courseCategory(c0) || !!other.pinned!==!!c0.pinned) return;
   const cat = courseCategory(c0);
-  const catList = list.filter(x=>courseCategory(x)===cat);
-  const ids = catList.map(x=>x.id);
+  const ids = list.filter(x=>courseCategory(x)===cat).map(x=>x.id);
   const a = ids.indexOf(id), b = ids.indexOf(other.id);
   ids[a] = other.id; ids[b] = id;
-  const changes = [];
-  ids.forEach((cid,k)=>{ const want = (k+1)*10; const cc = STATE.courses.find(x=>x.id===cid); if(cc && cc.sortOrder!==want) changes.push({id:cid, want}); });
-  __moving = true;
-  document.querySelectorAll('.course-list .icon-btn').forEach(x=>{ x.disabled = true; });
-  try{
-    const saved = [];
-    for(const ch of changes){
-      const fresh = await loadCourse(ch.id);
-      if(!fresh || fresh.deleted) continue;
-      fresh.sortOrder = ch.want;
-      await saveCourse(fresh);
-      saved.push(fresh);
-    }
-    saved.forEach(f=>{ const k = STATE.courses.findIndex(x=>x.id===f.id); if(k>=0) STATE.courses[k] = f; });
-  }catch(e){
-    dbAlert('無法連線到資料庫,順序沒有完整儲存,請確認網路連線與管理員登入後,按「🔄 重新載入資料」再看一次結果。');
-  }
-  __moving = false;
+  const changed = [];
+  ids.forEach((cid,k)=>{ const want = (k+1)*10; const cc = STATE.courses.find(x=>x.id===cid); if(cc && cc.sortOrder!==want){ cc.sortOrder = want; changed.push(cid); } });
   render();
+  changed.forEach(cid=> queueSave('course '+cid, async ()=>{ const cc = STATE.courses.find(x=>x.id===cid); if(cc) await saveCourse(cc); }));
 }
-async function moveCategory(tab, cat, dir){
-  if(__moving || !isAdmin()) return;
+function moveCategory(tab, cat, dir){
+  if(!isAdmin()) return;
   const cats = categoriesOf(listForTab(tab)).filter(k=>k!=='其他');
   const i = cats.indexOf(cat), j = i + dir;
   if(i<0 || j<0 || j>=cats.length) return;
   cats[i] = cats[j]; cats[j] = cat;
   const next = Object.assign({}, STATE.categoryOrder||{}, {[tab]: cats});
-  __moving = true;
-  try{ await apiSet('lms-category-order', next); STATE.categoryOrder = next; }
-  catch(e){ dbAlert('類別順序沒有儲存成功。\n\n如果一直失敗,可能是 Apps Script 還沒更新到新版(需要重新貼上程式並重新部署),或管理員登入已逾時。'); }
-  __moving = false;
+  STATE.categoryOrder = next;
   render();
+  queueSave('category order', ()=> apiSet('lms-category-order', next));
 }
 function sortPinned(list){
   return [...list].sort((a,b)=> (b.pinned?1:0) - (a.pinned?1:0));

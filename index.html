@@ -166,7 +166,7 @@ function storageSet(key, value){
 
 /* Shared backend: Google Apps Script + Google Sheet */
 // Shown on the login screen and in the sidebar, so it is easy to tell which build is actually live.
-const APP_VERSION = '2026.12.07-I 預約上架與預約通知';
+const APP_VERSION = '2026.12.07-J 自訂排序與同事進度';
 const API_URL = 'https://script.google.com/macros/s/AKfycbzECIWlnmrXBzrZUNwLVyxF7geQMGJK-QddoeWCzd5WtEDMdixD3sKhKKKYT2owa5LJcQ/exec';
 let __jsonpCounter = 0;
 function jsonpRequest(params, ms){
@@ -438,7 +438,7 @@ async function loadInitialData(){
   __loadStage = '一次讀取全部資料';
   try{
     bulk = await apiMulti(
-      ['lms-staff','lms-admin-password','lms-locking-enabled','lms-course-index','lms-progress'],
+      ['lms-staff','lms-admin-password','lms-locking-enabled','lms-course-index','lms-progress','lms-category-order'],
       [COURSE_PREFIX, PROGRESS_PREFIX]
     );
   }catch(e){
@@ -466,7 +466,8 @@ async function loadInitialData(){
       staff, courses,
       progress: buildProgress(staff, rows, bulk['lms-progress']),
       adminPassword: (typeof bulk['lms-admin-password']==='string')? bulk['lms-admin-password'] : 'admin123',
-      lockingEnabled: (typeof bulk['lms-locking-enabled']==='boolean')? bulk['lms-locking-enabled'] : true
+      lockingEnabled: (typeof bulk['lms-locking-enabled']==='boolean')? bulk['lms-locking-enabled'] : true,
+      categoryOrder: (bulk['lms-category-order'] && typeof bulk['lms-category-order']==='object' && !Array.isArray(bulk['lms-category-order']))? bulk['lms-category-order'] : {}
     };
   }
   // Fallback for the older Apps Script (no one-shot read): few requests at a time, and any failure is an error —
@@ -491,7 +492,9 @@ async function loadInitialData(){
   const arr = await poolMap(staff, 3, s=>apiGet(PROGRESS_PREFIX+s.id));
   const rows = {};
   staff.forEach((s,i)=>{ const v = arr[i]; if(v && typeof v==='object' && !Array.isArray(v)) rows[s.id] = v; });
-  return { staff, courses, progress: buildProgress(staff, rows, legacyProgress), adminPassword, lockingEnabled };
+  let categoryOrder = {};
+  try{ const co = await apiGet('lms-category-order'); if(co && typeof co==='object' && !Array.isArray(co)) categoryOrder = co; }catch(e){}
+  return { staff, courses, progress: buildProgress(staff, rows, legacyProgress), adminPassword, lockingEnabled, categoryOrder };
 }
 
 async function loadCurrentUser(){ return storageGet('lms-current-user', null); }
@@ -550,6 +553,7 @@ async function initApp(skipWarning){
     STATE.progress = data.progress;
     STATE.adminPassword = data.adminPassword;
     STATE.lockingEnabled = data.lockingEnabled;
+    STATE.categoryOrder = data.categoryOrder || {};
     STATE.loadedAt = Date.now();
   }catch(e){
     console.error('資料載入失敗', e);
@@ -1065,6 +1069,40 @@ function courseRosterTableHtml(course, watchedLabel){
     </div>
   `;
 }
+// What every colleague may see: only ticks (no times, no scores, no failed attempts), so people can nudge each other.
+function peerProgressHtml(course, me, label){
+  if(!course || !isPublished(course) || course.referenceOnly) return '';
+  const roster = sortedStaff(staffForCourse(course));
+  if(!roster.length) return '';
+  const hasQuiz = !!(course.quiz && course.quiz.length);
+  const rows = roster.map(s=>{
+    const p = userProgress(s.id)[course.id];
+    const watched = !!(p && p.watched);
+    const exempt = hasQuiz && isQuizExempt(s, course);
+    const quizOk = !!(p && p.quizPassed);
+    const complete = isCourseComplete(s.id, course.id);
+    return {s, watched, exempt, quizOk, complete};
+  });
+  const todo = rows.filter(r=>!r.complete);
+  const tick = '<span class="pill ok">✓</span>', dash = '<span class="muted">—</span>';
+  return `
+    <div class="card" style="margin-top:20px;">
+      <div class="section-title" style="margin-top:0;">同事學習進度</div>
+      <div class="muted" style="margin-bottom:10px;line-height:1.6;">只顯示有沒有完成,方便大家互相提醒。已完成 <b>${rows.length-todo.length}</b> / ${rows.length} 人${todo.length? ',還沒完成:'+todo.map(r=>escapeHtml(r.s.name)).join('、') : ',大家都完成了 🎉'}</div>
+      <table>
+        <thead><tr><th>姓名</th><th>部門</th><th>${label}</th>${hasQuiz? '<th>測驗</th>' : ''}<th>完成</th></tr></thead>
+        <tbody>
+          ${rows.map(r=>`<tr ${(me && r.s.id===me.id)? 'style="background:var(--accent-soft);"' : ''}>
+            <td>${escapeHtml(r.s.name)}${(me && r.s.id===me.id)? ' <span class="muted">(你)</span>' : ''}</td>
+            <td style="white-space:nowrap;">${escapeHtml(r.s.dept||'-')}</td>
+            <td>${r.watched? tick : dash}</td>
+            ${hasQuiz? `<td>${r.exempt? '<span class="muted">免測驗</span>' : (r.quizOk? tick : dash)}</td>` : ''}
+            <td>${r.complete? '<span class="pill ok">已完成</span>' : '<span class="pill off">未完成</span>'}</td>
+          </tr>`).join('')}
+        </tbody>
+      </table>
+    </div>`;
+}
 function rosterToggleAll(checked){
   document.querySelectorAll('.rosterPick').forEach(b=>{ b.checked = checked && b.dataset.watched!=='1'; });
 }
@@ -1128,27 +1166,122 @@ function courseCategory(c){
   const m = ((c && c.title) || '').match(/^(.+?)\s*[-–—－−]\s*\S/);
   return m? m[1].trim() : '其他';
 }
-function groupSortCourses(list){
+function categoryOrderFor(tab){
+  const o = STATE.categoryOrder && STATE.categoryOrder[tab];
+  return Array.isArray(o)? o : [];
+}
+function groupSortCourses(list, tab){
+  const base = categoryOrderFor(tab);
   const firstSeen = [];
   list.forEach(c=>{ const k = courseCategory(c); if(!firstSeen.includes(k)) firstSeen.push(k); });
   const rank = k => {
-    if(k==='其他') return 9999;
+    if(k==='其他') return 99999;
+    const b = base.indexOf(k);
+    if(b>=0) return b;
     const p = PREFERRED_CATEGORY_ORDER.indexOf(k);
-    return p>=0? p : 100 + firstSeen.indexOf(k);
+    return 1000 + (p>=0? p : 100 + firstSeen.indexOf(k));
   };
+  // a course that has never been placed by hand (no sortOrder) goes after the placed ones, in its original order
+  const ord = (c,i) => (typeof c.sortOrder==='number')? c.sortOrder : 1e9 + i;
   return list.map((c,i)=>({c,i})).sort((a,b)=>{
     const ka = courseCategory(a.c), kb = courseCategory(b.c);
     if(ka!==kb) return rank(ka)-rank(kb);
     const pa = a.c.pinned? 0:1, pb = b.c.pinned? 0:1;
     if(pa!==pb) return pa-pb;
+    const oa = ord(a.c,a.i), ob = ord(b.c,b.i);
+    if(oa!==ob) return oa-ob;
     return a.i-b.i;
   }).map(x=>x.c);
 }
-function categoryHeaderHtml(list, idx){
+// collapse state lives on each person's own device
+function isCatCollapsed(tab, cat){ const o = storageGet('lms-collapsed-'+tab, []); return Array.isArray(o) && o.includes(cat); }
+function toggleCategory(tab, cat){
+  let o = storageGet('lms-collapsed-'+tab, []); if(!Array.isArray(o)) o = [];
+  o = o.includes(cat)? o.filter(x=>x!==cat) : o.concat([cat]);
+  storageSet('lms-collapsed-'+tab, o);
+  render();
+}
+function categoryHeaderHtml(list, idx, tab, admin){
   const cat = courseCategory(list[idx]);
   if(idx>0 && courseCategory(list[idx-1])===cat) return '';
   const n = list.filter(x=>courseCategory(x)===cat).length;
-  return `<div style="font-weight:700;font-size:13px;color:var(--accent);margin:${idx? '14px':'0'} 0 2px;">${escapeHtml(cat)} <span class="muted" style="font-weight:400;">(${n})</span></div>`;
+  const collapsed = isCatCollapsed(tab, cat);
+  let arrows = '';
+  if(admin && cat!=='其他'){
+    const cats = categoriesOf(list);
+    const i = cats.indexOf(cat);
+    const up = i>0, down = i>=0 && i<cats.length-1 && cats[i+1]!=='其他';
+    arrows = `<span style="margin-left:auto;display:inline-flex;gap:4px;" onclick="event.stopPropagation()">
+      <button class="icon-btn" ${up?'':'disabled style="opacity:.3;cursor:default;"'} title="這個類別往上移" onclick="moveCategory('${tab}','${jsAttr(cat)}',-1)">▲</button>
+      <button class="icon-btn" ${down?'':'disabled style="opacity:.3;cursor:default;"'} title="這個類別往下移" onclick="moveCategory('${tab}','${jsAttr(cat)}',1)">▼</button></span>`;
+  }
+  return `<div onclick="toggleCategory('${tab}','${jsAttr(cat)}')" style="display:flex;align-items:center;gap:6px;cursor:pointer;user-select:none;font-weight:700;font-size:13px;color:var(--accent);margin:${idx? '14px':'0'} 0 4px;padding:4px 2px;">
+    <span style="display:inline-block;width:14px;">${collapsed?'▶':'▼'}</span><span>${escapeHtml(cat)}</span> <span class="muted" style="font-weight:400;">(${n})${collapsed?' · 已收合':''}</span>${arrows}</div>`;
+}
+function jsAttr(t){ return String(t).replace(/\\/g,'\\\\').replace(/'/g,"\\'").replace(/"/g,'&quot;').replace(/</g,'&lt;'); }
+function categoriesOf(list){
+  const out = [];
+  list.forEach(c=>{ const k = courseCategory(c); if(!out.includes(k)) out.push(k); });
+  return out;
+}
+function listForTab(tab){
+  const allVisible = visibleCoursesFor(currentUser(), isAdmin());
+  return groupSortCourses(allVisible.filter(c=>courseTab(c)===tab), tab);
+}
+function courseMoveButtonsHtml(list, idx){
+  const c = list[idx], prev = list[idx-1], next = list[idx+1];
+  const same = o => !!o && courseCategory(o)===courseCategory(c) && !!o.pinned===!!c.pinned;
+  const b = (ok, d, t) => `<button class="icon-btn" ${ok?'':'disabled style="opacity:.3;cursor:default;"'} title="${t}" onclick="event.stopPropagation();moveCourse(this,'${c.id}',${d})">${d<0?'▲':'▼'}</button>`;
+  return `<span style="display:inline-flex;gap:2px;">${b(same(prev),-1,'往上移')}${b(same(next),1,'往下移')}</span>`;
+}
+let __moving = false;
+async function moveCourse(btn, id, dir){
+  if(__moving || !isAdmin()) return;
+  const c0 = STATE.courses.find(x=>x.id===id);
+  if(!c0) return;
+  const tab = courseTab(c0);
+  const list = listForTab(tab);
+  const i = list.findIndex(x=>x.id===id);
+  const j = i + dir;
+  const other = list[j];
+  if(i<0 || !other || courseCategory(other)!==courseCategory(c0) || !!other.pinned!==!!c0.pinned) return;
+  const cat = courseCategory(c0);
+  const catList = list.filter(x=>courseCategory(x)===cat);
+  const ids = catList.map(x=>x.id);
+  const a = ids.indexOf(id), b = ids.indexOf(other.id);
+  ids[a] = other.id; ids[b] = id;
+  const changes = [];
+  ids.forEach((cid,k)=>{ const want = (k+1)*10; const cc = STATE.courses.find(x=>x.id===cid); if(cc && cc.sortOrder!==want) changes.push({id:cid, want}); });
+  __moving = true;
+  document.querySelectorAll('.course-list .icon-btn').forEach(x=>{ x.disabled = true; });
+  try{
+    const saved = [];
+    for(const ch of changes){
+      const fresh = await loadCourse(ch.id);
+      if(!fresh || fresh.deleted) continue;
+      fresh.sortOrder = ch.want;
+      await saveCourse(fresh);
+      saved.push(fresh);
+    }
+    saved.forEach(f=>{ const k = STATE.courses.findIndex(x=>x.id===f.id); if(k>=0) STATE.courses[k] = f; });
+  }catch(e){
+    dbAlert('無法連線到資料庫,順序沒有完整儲存,請確認網路連線與管理員登入後,按「🔄 重新載入資料」再看一次結果。');
+  }
+  __moving = false;
+  render();
+}
+async function moveCategory(tab, cat, dir){
+  if(__moving || !isAdmin()) return;
+  const cats = categoriesOf(listForTab(tab)).filter(k=>k!=='其他');
+  const i = cats.indexOf(cat), j = i + dir;
+  if(i<0 || j<0 || j>=cats.length) return;
+  cats[i] = cats[j]; cats[j] = cat;
+  const next = Object.assign({}, STATE.categoryOrder||{}, {[tab]: cats});
+  __moving = true;
+  try{ await apiSet('lms-category-order', next); STATE.categoryOrder = next; }
+  catch(e){ dbAlert('類別順序沒有儲存成功。\n\n如果一直失敗,可能是 Apps Script 還沒更新到新版(需要重新貼上程式並重新部署),或管理員登入已逾時。'); }
+  __moving = false;
+  render();
 }
 function sortPinned(list){
   return [...list].sort((a,b)=> (b.pinned?1:0) - (a.pinned?1:0));
@@ -1262,6 +1395,7 @@ async function refreshData(btn){
     STATE.progress = data.progress;
     STATE.adminPassword = data.adminPassword;
     STATE.lockingEnabled = data.lockingEnabled;
+    STATE.categoryOrder = data.categoryOrder || {};
     STATE.loadedAt = Date.now();
     const me = STATE.staff.find(s=>s.id===STATE.currentUserId);
     if(!me || isResigned(me)){ alert('你的帳號已經不在人員名單裡或已停用,請重新登入。'); showLoginGate(); return; }
@@ -1759,7 +1893,7 @@ function goView(v){
 function renderCourses(){
   const admin = isAdmin();
   const allVisible = visibleCoursesFor(currentUser(), admin);
-  const visibleCourses = groupSortCourses(allVisible.filter(c=>courseTab(c)==='course'));
+  const visibleCourses = groupSortCourses(allVisible.filter(c=>courseTab(c)==='course'), 'course');
   const selected = visibleCourses.find(c=>c.id===STATE.selectedCourseId) || visibleCourses[0];
   const u = currentUser();
   const prog = selected? userProgress(u.id)[selected.id] : null;
@@ -1837,15 +1971,15 @@ function renderCourses(){
           const complete = isCourseComplete(u.id, c.id);
           const vc = courseVideos(c).length;
           const cLocked = !admin && isPublished(c) && isCourseLocked(u.id, c);
-          return categoryHeaderHtml(visibleCourses, idx) + `<div class="course-item ${c.id===STATE.selectedCourseId?'selected':''}" onclick="selectCourse('${c.id}')">
+          return categoryHeaderHtml(visibleCourses, idx, 'course', admin) + (isCatCollapsed('course', courseCategory(c))? '' : `<div class="course-item ${c.id===STATE.selectedCourseId?'selected':''}" onclick="selectCourse('${c.id}')">
             <div><h4><span style="color:var(--accent);margin-right:6px;">${idx+1}.</span>${cLocked?'🔒 ':''}${c.pinned?'⭐ ':''}${escapeHtml(c.title)}</h4><p>${cLocked? '尚未解鎖' : (p&&p.watched?'已觀看':'未觀看')} ${vc>1? '· '+vc+' 支影片':''} ${c.quiz&&c.quiz.length? ((!admin && isQuizExempt(u,c))? '· 免測驗' : '· '+c.quiz.length+' 題測驗') : ''} ${(admin && !(c.notifyEmails&&c.notifyEmails.trim()))? '· <span style="color:var(--warn);">尚未設定通知主管</span>':''} ${draftBadgeHtml(c)} ${prereqBadgeHtml(c, admin)} ${courseListDate(c)}</p></div>
-            <span class="pill ${cLocked?'off':(complete?'ok':(p?'part':'off'))}">${cLocked?'鎖定':(complete?'完成':(p?(needsQuiz(c,u)? '待測驗' : '進行中'):'未開始'))}</span>
-          </div>`;
+            <span style="display:flex;align-items:center;gap:8px;">${admin? courseMoveButtonsHtml(visibleCourses, idx) : ''}<span class="pill ${cLocked?'off':(complete?'ok':(p?'part':'off'))}">${cLocked?'鎖定':(complete?'完成':(p?(needsQuiz(c,u)? '待測驗' : '進行中'):'未開始'))}</span></span>
+          </div>`);
         }).join('') || '<div class="empty">尚無課程</div>'}
       </div>
     </div>
   </div>
-  ${((admin || (u && u.canViewRoster)) && selected && isPublished(selected))? courseRosterTableHtml(selected, '觀看') : ''}
+  ${((admin || (u && u.canViewRoster)) && selected && isPublished(selected))? courseRosterTableHtml(selected, '觀看') : peerProgressHtml(selected, u, '觀看')}
   `;
 }
 
@@ -1853,7 +1987,7 @@ function renderCourses(){
 function renderDocuments(){
   const admin = isAdmin();
   const allVisible = visibleCoursesFor(currentUser(), admin);
-  const visibleDocs = groupSortCourses(allVisible.filter(c=>courseTab(c)==='doc'));
+  const visibleDocs = groupSortCourses(allVisible.filter(c=>courseTab(c)==='doc'), 'doc');
   const selected = visibleDocs.find(c=>c.id===STATE.selectedCourseId) || visibleDocs[0];
   const u = currentUser();
   const prog = selected? userProgress(u.id)[selected.id] : null;
@@ -1920,15 +2054,15 @@ function renderDocuments(){
           const p = userProgress(u.id)[c.id];
           const complete = isCourseComplete(u.id, c.id);
           const cLocked = !admin && isPublished(c) && isCourseLocked(u.id, c);
-          return categoryHeaderHtml(visibleDocs, idx) + `<div class="course-item ${c.id===STATE.selectedCourseId?'selected':''}" onclick="selectCourse('${c.id}')">
+          return categoryHeaderHtml(visibleDocs, idx, 'doc', admin) + (isCatCollapsed('doc', courseCategory(c))? '' : `<div class="course-item ${c.id===STATE.selectedCourseId?'selected':''}" onclick="selectCourse('${c.id}')">
             <div><h4><span style="color:var(--accent);margin-right:6px;">${idx+1}.</span>${cLocked?'🔒 ':''}${c.pinned?'⭐ ':''}${escapeHtml(c.title)}</h4><p>${cLocked? '尚未解鎖' : (c.materials&&c.materials.length? c.materials.length+' 份文件':'')} ${c.quiz&&c.quiz.length? ((!admin && isQuizExempt(u,c))? '· 免測驗' : '· '+c.quiz.length+' 題測驗') : ''} ${(admin && !(c.notifyEmails&&c.notifyEmails.trim()))? '· <span style="color:var(--warn);">尚未設定通知主管</span>':''} ${draftBadgeHtml(c)} ${prereqBadgeHtml(c, admin)} ${courseListDate(c)}</p></div>
-            <span class="pill ${cLocked?'off':(complete?'ok':(p?'part':'off'))}">${cLocked?'鎖定':(complete?'完成':(p?(needsQuiz(c,u)? '待測驗' : '進行中'):'未開始'))}</span>
-          </div>`;
+            <span style="display:flex;align-items:center;gap:8px;">${admin? courseMoveButtonsHtml(visibleDocs, idx) : ''}<span class="pill ${cLocked?'off':(complete?'ok':(p?'part':'off'))}">${cLocked?'鎖定':(complete?'完成':(p?(needsQuiz(c,u)? '待測驗' : '進行中'):'未開始'))}</span></span>
+          </div>`);
         }).join('') || '<div class="empty">尚無文件資料</div>'}
       </div>
     </div>
   </div>
-  ${((admin || (u && u.canViewRoster)) && selected && isPublished(selected))? courseRosterTableHtml(selected, '閱讀') : ''}
+  ${((admin || (u && u.canViewRoster)) && selected && isPublished(selected))? courseRosterTableHtml(selected, '閱讀') : peerProgressHtml(selected, u, '閱讀')}
   `;
 }
 

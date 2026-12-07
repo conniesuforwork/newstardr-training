@@ -166,7 +166,7 @@ function storageSet(key, value){
 
 /* Shared backend: Google Apps Script + Google Sheet */
 // Shown on the login screen and in the sidebar, so it is easy to tell which build is actually live.
-const APP_VERSION = '2026.12.07-H 離職人員管理';
+const APP_VERSION = '2026.12.07-I 預約上架與預約通知';
 const API_URL = 'https://script.google.com/macros/s/AKfycbzECIWlnmrXBzrZUNwLVyxF7geQMGJK-QddoeWCzd5WtEDMdixD3sKhKKKYT2owa5LJcQ/exec';
 let __jsonpCounter = 0;
 function jsonpRequest(params, ms){
@@ -963,7 +963,22 @@ async function recordLastLogin(staffId){
 }
 // Drafts: a course with published:false is hidden from everyone except admins and people marked as managers
 // (who can preview it). Courses saved before this feature have no flag and count as published.
-function isPublished(c){ return !!c && c.published !== false; }
+// Scheduled publishing: a course saved as published:false with a future publishAt goes live by itself when that time arrives.
+function publishAtMs(c){ return (c && c.publishAt)? new Date(c.publishAt).getTime() : NaN; }
+function isPublished(c){
+  if(!c) return false;
+  if(c.published !== false) return true;
+  const t = publishAtMs(c);
+  return !isNaN(t) && Date.now() >= t;
+}
+function isScheduled(c){ return !!c && c.published === false && !isNaN(publishAtMs(c)) && Date.now() < publishAtMs(c); }
+function scheduleLabel(c){ return fmtDateTimeFull(new Date(c.publishAt)); }
+function toLocalInput(iso){
+  const d = iso? new Date(iso) : null;
+  if(!d || isNaN(d.getTime())) return '';
+  const p = n => String(n).padStart(2,'0');
+  return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())+'T'+p(d.getHours())+':'+p(d.getMinutes());
+}
 // Which tab a course belongs to. New items remember it (kind), so a half-finished course without a video still stays in its tab.
 function courseTab(c){
   if(c && c.kind==='course') return 'course';
@@ -1355,10 +1370,13 @@ function audienceText(c){
   return parts.join(' + ');
 }
 function draftBadgeHtml(c){
-  return isPublished(c)? '' : '· <span style="color:var(--warn);">📝 草稿(尚未發布)</span>';
+  if(isPublished(c)) return '';
+  if(isScheduled(c)) return '· <span style="color:var(--warn);">⏰ 預約 '+scheduleLabel(c)+' 上架</span>';
+  return '· <span style="color:var(--warn);">📝 草稿(尚未發布)</span>';
 }
 function draftBannerHtml(c, admin){
   if(isPublished(c)) return '';
+  if(isScheduled(c)) return `<div style="background:var(--accent-soft);border-radius:10px;padding:10px 14px;margin-bottom:12px;font-size:13px;line-height:1.6;">⏰ <b>預約上架</b>:這${courseTab(c)==='course'?'堂課':'份資料'}會在 <b>${scheduleLabel(c)}</b> 自動開放給同仁${(c.scheduledNotify && c.scheduledNotify.enabled)? ',並寄出通知信給 '+((c.scheduledNotify.staffIds||[]).length)+' 位同仁' : ''}。在那之前一般同仁看不到。${admin? '要修改請按「編輯」;想提早開放可按下方「✅ 提前發布」。' : '你現在是預覽模式,觀看與測驗都不會被記錄。'}</div>`;
   return `<div style="background:var(--accent-soft);border-radius:10px;padding:10px 14px;margin-bottom:12px;font-size:13px;line-height:1.6;">📝 <b>草稿</b>:這${courseTab(c)==='course'?'堂課':'份資料'}尚未發布,一般同仁目前看不到。${admin? '確認沒問題後,請按下方「✅ 發布給同仁」。' : '你現在是預覽模式,觀看與測驗都不會被記錄;管理員確認後才會發布。'}</div>`;
 }
 function draftsOverviewHtml(){
@@ -1366,9 +1384,9 @@ function draftsOverviewHtml(){
   if(!drafts.length) return '';
   return `
     <div class="card" style="margin-bottom:16px;">
-      <div class="section-title" style="margin-top:0;">📝 草稿(尚未發布,同仁看不到)</div>
-      <div class="muted" style="margin-bottom:10px;">確認好之後,點進去按「✅ 發布給同仁」才會開放。</div>
-      ${drafts.map(c=>`<div class="course-item" style="margin-bottom:8px;" onclick="openCourse('${c.id}')"><div><h4>${escapeHtml(c.title||'(未命名)')}</h4><p>${courseTab(c)==='course'?'課程':'文件資料'}${publishProblems(c).length? ' · <span style="color:var(--warn);">還有 '+publishProblems(c).length+' 項未完成</span>':' · 內容已齊全,可以發布'}</p></div><span class="pill warn">草稿</span></div>`).join('')}
+      <div class="section-title" style="margin-top:0;">📝 草稿與預約上架(尚未發布,同仁看不到)</div>
+      <div class="muted" style="margin-bottom:10px;">草稿確認好之後,點進去按「✅ 發布給同仁」才會開放;預約上架的會在指定時間自動開放。</div>
+      ${drafts.map(c=>`<div class="course-item" style="margin-bottom:8px;" onclick="openCourse('${c.id}')"><div><h4>${escapeHtml(c.title||'(未命名)')}</h4><p>${courseTab(c)==='course'?'課程':'文件資料'}${publishProblems(c).length? ' · <span style="color:var(--warn);">還有 '+publishProblems(c).length+' 項未完成</span>':' · 內容已齊全,可以發布'}${isScheduled(c)? ' · ⏰ '+scheduleLabel(c)+' 上架' : ''}</p></div><span class="pill warn">${isScheduled(c)? '預約' : '草稿'}</span></div>`).join('')}
     </div>`;
 }
 function openCourse(id){
@@ -1384,7 +1402,8 @@ async function togglePublish(btn, id){
   if(willPublish){
     const problems = publishProblems(c0);
     if(problems.length){ alert('還不能發布,請先處理:\n・'+problems.join('\n・')+'\n\n(按「編輯」補齊後再發布)'); return; }
-    if(!confirm('發布後,「'+audienceText(c0)+'」就能看到這'+(courseTab(c0)==='course'?'堂課':'份資料')+'。\n\n確定要發布嗎?')) return;
+    const extra = isScheduled(c0)? '\n\n⚠️ 這堂原本預約在 '+scheduleLabel(c0)+' 上架,提前發布會取消預約,預約好的通知信也不會寄出(發布後可再按「📣 通知同仁」手動寄)。' : '';
+    if(!confirm('發布後,「'+audienceText(c0)+'」就能看到這'+(courseTab(c0)==='course'?'堂課':'份資料')+'。'+extra+'\n\n確定要發布嗎?')) return;
   } else {
     if(!confirm('改回草稿後,同仁會暫時看不到這'+(courseTab(c0)==='course'?'堂課':'份資料')+'(他們已有的觀看與測驗紀錄會保留)。\n\n確定嗎?')) return;
   }
@@ -1394,6 +1413,7 @@ async function togglePublish(btn, id){
   if(!c || c.deleted){ alert('找不到這筆資料,可能已被其他人刪除,請重新整理頁面。'); restore(); return; }
   c.published = willPublish;
   if(willPublish) c.publishedAt = new Date().toISOString();
+  delete c.publishAt; delete c.scheduledNotify; // publishing now, or going back to draft, both cancel any schedule
   try{ await saveCourse(c); }
   catch(e){ dbAlert('無法連線到資料庫,尚未儲存,請確認網路連線後再試一次。'); restore(); return; }
   const pi = STATE.courses.findIndex(x=>x.id===id);
@@ -1613,7 +1633,7 @@ function gatedCoursesOverviewHtml(){
     const exemptCount = (c.lockExemptDepts||[]).length + (c.lockExemptStaffIds||[]).length;
     const type = courseTab(c)==='course'? '課程' : '文件';
     return `<tr>
-      <td>${c.pinned?'⭐ ':''}${escapeHtml(c.title)} <span class="pill off">${type}</span>${isPublished(c)? '' : ' <span class="pill warn">草稿</span>'}</td>
+      <td>${c.pinned?'⭐ ':''}${escapeHtml(c.title)} <span class="pill off">${type}</span>${isPublished(c)? '' : (isScheduled(c)? ' <span class="pill warn">預約 '+scheduleLabel(c)+'</span>' : ' <span class="pill warn">草稿</span>')}</td>
       <td>${names}</td>
       <td class="muted">${exemptCount? '有豁免('+exemptCount+')':'-'}</td>
     </tr>`;
@@ -1799,7 +1819,7 @@ function renderCourses(){
           ${(selected.quiz && selected.quiz.length && !userExempt && !selected.referenceOnly)? `<button class="btn ghost small" style="margin-top:10px;" onclick="goToQuiz('${selected.id}')">前往測驗 →</button>`:''}
           ${admin? `
           <div style="margin-top:10px;">
-            <button class="btn ${isPublished(selected)?'ghost':'accent'} small" onclick="togglePublish(this,'${selected.id}')">${isPublished(selected)?'⏸ 改回草稿':'✅ 發布給同仁'}</button>
+            <button class="btn ${isPublished(selected)?'ghost':'accent'} small" onclick="togglePublish(this,'${selected.id}')">${isPublished(selected)?'⏸ 改回草稿':(isScheduled(selected)?'✅ 提前發布':'✅ 發布給同仁')}</button>
             ${notifyButtonHtml(selected)}
             <button class="btn ghost small" onclick="togglePin(this,'${selected.id}')">${selected.pinned?'取消重要標記':'⭐ 設為重要'}</button>
             <button class="btn ghost small" onclick="showEditCourseForm('${selected.id}',true)">編輯課程</button>
@@ -1883,7 +1903,7 @@ function renderDocuments(){
             : `<button class="btn ghost small" style="margin-top:14px;" onclick="markReadComplete(this,'${selected.id}')" ${prog&&prog.watched?'disabled':''}>${prog&&prog.watched?'已完成閱讀':'我已閱讀完成'}</button>`)}
           ${admin? `
           <div style="margin-top:10px;">
-            <button class="btn ${isPublished(selected)?'ghost':'accent'} small" onclick="togglePublish(this,'${selected.id}')">${isPublished(selected)?'⏸ 改回草稿':'✅ 發布給同仁'}</button>
+            <button class="btn ${isPublished(selected)?'ghost':'accent'} small" onclick="togglePublish(this,'${selected.id}')">${isPublished(selected)?'⏸ 改回草稿':(isScheduled(selected)?'✅ 提前發布':'✅ 發布給同仁')}</button>
             ${notifyButtonHtml(selected)}
             <button class="btn ghost small" onclick="togglePin(this,'${selected.id}')">${selected.pinned?'取消重要標記':'⭐ 設為重要'}</button>
             <button class="btn ghost small" onclick="showEditCourseForm('${selected.id}',false)">編輯資料</button>
@@ -1933,10 +1953,31 @@ function courseFormInnerHtml(c, requireVideo){
     </div>
     <div style="background:var(--accent-soft);border-radius:10px;padding:12px 14px;margin:10px 0;">
       <div style="font-weight:700;margin-bottom:6px;">發布狀態</div>
-      <select id="courseFormStatus" style="width:100%;">
-        <option value="draft" ${(c.id && isPublished(c))? '' : 'selected'}>📝 草稿 — 隱藏,一般同仁看不到(管理員與主管可預覽)</option>
+      <select id="courseFormStatus" style="width:100%;" onchange="courseStatusChanged()">
+        <option value="draft" ${(c.id && (isPublished(c)||isScheduled(c)))? '' : 'selected'}>📝 草稿 — 隱藏,一般同仁看不到(管理員與主管可預覽)</option>
         <option value="published" ${(c.id && isPublished(c))? 'selected' : ''}>✅ 已發布 — 指定的對象就看得到</option>
+        <option value="scheduled" ${(c.id && isScheduled(c))? 'selected' : ''}>⏰ 預約發布 — 到指定時間自動上架(可同時自動寄通知信)</option>
       </select>
+      <div id="courseSchedBox" style="display:${(c.id && isScheduled(c))? '' : 'none'};margin-top:10px;border-top:1px dashed var(--border);padding-top:10px;">
+        <div style="font-weight:700;font-size:13px;margin-bottom:6px;">上架時間</div>
+        <input type="datetime-local" id="courseFormPublishAt" class="field" value="${toLocalInput(c.publishAt)}">
+        <div class="muted" style="margin:6px 0 10px;line-height:1.6;">到這個時間,指定對象的課程清單會自動出現這堂課。在那之前一般同仁看不到,管理員與主管可預覽。</div>
+        <label style="display:flex;align-items:center;gap:6px;font-size:13px;font-weight:700;cursor:pointer;">
+          <input type="checkbox" id="courseSchedNotifyOn" ${(c.scheduledNotify? c.scheduledNotify.enabled : true)?'checked':''} onchange="document.getElementById('courseSchedNotifyWrap').style.display=this.checked?'':'none'">
+          上架時自動寄通知信給下面勾選的人
+        </label>
+        <div id="courseSchedNotifyWrap" style="display:${(c.scheduledNotify? c.scheduledNotify.enabled : true)?'':'none'};margin-top:8px;">
+          <div class="muted" style="margin-bottom:6px;line-height:1.6;">請先在下方表單選好「① 誰需要上這堂課」,再按「只選適用對象」;也可以自己增減。沒有 Email 的人無法寄信,已離職的人會自動略過。通知信會在上架時,最晚約 15 分鐘內寄出。</div>
+          <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
+            <button type="button" class="btn ghost small" onclick="snSelect('targets')">只選適用對象</button>
+            <button type="button" class="btn ghost small" onclick="snSelect('all')">全選</button>
+            <button type="button" class="btn ghost small" onclick="snSelect('none')">全部取消</button>
+          </div>
+          <div id="snList" style="max-height:240px;overflow:auto;border:1px solid var(--border);border-radius:10px;padding:4px 12px 10px;">${schedNotifyListHtml(c.scheduledNotify? c.scheduledNotify.staffIds : [])}</div>
+          <div id="snCount" style="margin:8px 0;font-weight:700;"></div>
+          <textarea id="courseSchedNote" placeholder="想補充的話(選填),例如:請在本週內完成學習" style="width:100%;min-height:50px;">${escapeHtml(c.scheduledNotify? (c.scheduledNotify.note||'') : '')}</textarea>
+        </div>
+      </div>
       <div class="muted" style="margin-top:6px;line-height:1.6;">做到一半、或要等主管確認時,請選「草稿」,內容可以還沒填完整。確認沒問題後,在課程頁面按「✅ 發布給同仁」即可。</div>
     </div>
     <label style="display:flex;align-items:center;gap:6px;font-size:13px;margin-bottom:6px;cursor:pointer;background:var(--accent-soft);padding:8px 12px;border-radius:8px;">
@@ -2094,6 +2135,7 @@ function showAddCourseForm(requireVideo){
   renderPersonChecklist('target');
   renderPersonChecklist('exempt');
   renderPersonChecklist('lockExempt');
+  snRefresh();
 }
 
 function showEditCourseForm(id, requireVideo){
@@ -2123,6 +2165,7 @@ function showEditCourseForm(id, requireVideo){
   renderPersonChecklist('target');
   renderPersonChecklist('exempt');
   renderPersonChecklist('lockExempt');
+  snRefresh();
   wrap.scrollIntoView({behavior:'smooth'});
 }
 
@@ -2204,6 +2247,51 @@ function addMaterialRow(prefill){
   b.appendChild(row);
 }
 
+function schedNotifyListHtml(selectedIds){
+  const sel = new Set(selectedIds||[]);
+  const groups = {}, order = [];
+  sortedStaff().forEach(s=>{ const k = s.dept || '未分類'; if(!groups[k]){ groups[k]=[]; order.push(k); } groups[k].push(s); });
+  return order.map((k,gi)=>{
+    const peopleHtml = groups[k].map(s=>{
+      const hasMail = EMAIL_OK.test((s.email||'').trim());
+      return `<label style="display:inline-flex;align-items:center;gap:4px;font-size:13px;${hasMail?'':'color:var(--sub);'}"><input type="checkbox" class="snPerson" value="${s.id}" data-g="${gi}" ${hasMail?'':'disabled'} ${(hasMail && sel.has(s.id))?'checked':''} onchange="snRefresh()"> ${escapeHtml(s.name)}${hasMail?'':'(沒有Email)'}</label>`;
+    }).join('');
+    return `<div style="margin-top:8px;"><label style="font-size:13px;font-weight:700;"><input type="checkbox" class="snDept" data-g="${gi}" onchange="snToggleDept(this)"> ${escapeHtml(k)} <span class="muted" style="font-weight:400;">(${groups[k].length} 人)</span></label><div style="margin:4px 0 0 22px;display:flex;flex-wrap:wrap;gap:4px 16px;">${peopleHtml}</div></div>`;
+  }).join('');
+}
+function snRefresh(){
+  const persons = Array.from(document.querySelectorAll('.snPerson'));
+  const n = persons.filter(p=>p.checked && !p.disabled).length;
+  const el = document.getElementById('snCount');
+  if(el) el.textContent = n? '上架時將寄給 '+n+' 位同仁' : '還沒有勾選任何人';
+  document.querySelectorAll('.snDept').forEach(d=>{
+    const g = persons.filter(p=>p.dataset.g===d.dataset.g && !p.disabled);
+    d.checked = g.length>0 && g.every(p=>p.checked);
+    d.disabled = g.length===0;
+  });
+}
+function snToggleDept(el){
+  document.querySelectorAll('.snPerson').forEach(p=>{ if(p.dataset.g===el.dataset.g && !p.disabled) p.checked = el.checked; });
+  snRefresh();
+}
+function snSelect(mode){
+  const depts = Array.from(document.querySelectorAll('.deptCheck:checked')).map(el=>el.value);
+  const ids = new Set(__courseFormStaffIds);
+  const all = !depts.length && !ids.size;
+  document.querySelectorAll('.snPerson').forEach(p=>{
+    if(p.disabled) return;
+    const st = STATE.staff.find(x=>x.id===p.value);
+    const isTarget = all || ids.has(p.value) || (st && depts.includes(st.dept));
+    p.checked = (mode==='all')? true : (mode==='none')? false : !!isTarget;
+  });
+  snRefresh();
+}
+function courseStatusChanged(){
+  const v = document.getElementById('courseFormStatus').value;
+  const box = document.getElementById('courseSchedBox');
+  if(box) box.style.display = (v==='scheduled')? '' : 'none';
+  snRefresh();
+}
 function readCourseForm(){
   const title = document.getElementById('courseFormTitle').value.trim();
   const desc = document.getElementById('courseFormDesc').value.trim();
@@ -2247,7 +2335,18 @@ function readCourseForm(){
     const url = row.querySelector('.materialUrl').value.trim();
     if(url) materials.push({name: name || '講義', url});
   });
-  return {status, title, desc, category, referenceOnly, prerequisiteIds, notifyEmails, videos, hasInvalidVideo, quiz, materials, targetDepts, targetStaffIds, quizExemptDepts, quizExemptStaffIds, lockExemptDepts, lockExemptStaffIds};
+  const paEl = document.getElementById('courseFormPublishAt');
+  const paDate = (status==='scheduled' && paEl && paEl.value)? new Date(paEl.value) : null;
+  const publishAt = (paDate && !isNaN(paDate.getTime()))? paDate.toISOString() : '';
+  const snOn = !!(document.getElementById('courseSchedNotifyOn') && document.getElementById('courseSchedNotifyOn').checked);
+  const scheduledNotify = (status==='scheduled')? {
+    enabled: snOn,
+    staffIds: snOn? Array.from(document.querySelectorAll('.snPerson:checked')).filter(x=>!x.disabled).map(x=>x.value) : [],
+    note: snOn? ((document.getElementById('courseSchedNote')||{}).value||'').trim().slice(0,300) : '',
+    audience: audienceLabel({targetDepts, targetStaffIds}),
+    siteUrl: location.origin + location.pathname
+  } : null;
+  return {status, publishAt, scheduledNotify, title, desc, category, referenceOnly, prerequisiteIds, notifyEmails, videos, hasInvalidVideo, quiz, materials, targetDepts, targetStaffIds, quizExemptDepts, quizExemptStaffIds, lockExemptDepts, lockExemptStaffIds};
 }
 
 function lockBtn(btn, loadingLabel){
@@ -2260,6 +2359,23 @@ function lockBtn(btn, loadingLabel){
 
 // Draft = save whatever has been typed. Published = everything must be complete, and the person confirms who will see it.
 function checkBeforeSave(f, wasPublished){
+  if(f.status==='scheduled'){
+    const problems = publishProblems({title:f.title, kind: __courseFormRequireVideo? 'course':'doc', referenceOnly:f.referenceOnly, videos:f.videos, quiz:f.quiz});
+    if(problems.length){
+      alert('這'+(__courseFormRequireVideo?'堂課':'份資料')+'還不能預約上架,尚未儲存。請先處理:\n・'+problems.join('\n・')+'\n\n(如果還沒做完,可以把「發布狀態」改成「草稿」再儲存)');
+      return false;
+    }
+    if(!f.publishAt){ alert('請選擇上架的日期與時間。'); return false; }
+    if(new Date(f.publishAt).getTime() < Date.now()+60000){ alert('上架時間必須是未來的時間(至少 1 分鐘之後)。想立刻開放,請把「發布狀態」改成「已發布」。'); return false; }
+    const sn = f.scheduledNotify;
+    let msg = '儲存後,這'+(__courseFormRequireVideo?'堂課':'份資料')+'會在 '+fmtDateTimeFull(new Date(f.publishAt))+' 自動開放給「'+audienceText(f)+'」。在那之前同仁看不到。';
+    if(sn && sn.enabled){
+      if(!sn.staffIds.length){ if(!confirm('你開啟了「上架時寄通知信」,但還沒有勾選任何人,上架時不會寄出任何通知。\n\n仍要這樣儲存嗎?(要勾選請按「取消」)')) return false; }
+      else msg += '\n\n上架時會寄通知信給 '+sn.staffIds.length+' 位同仁。';
+    } else msg += '\n\n上架時不會寄通知信。';
+    if(wasPublished) msg += '\n\n⚠️ 這份目前已經開放,儲存後同仁會暫時看不到(已有的紀錄會保留)。';
+    return confirm(msg+'\n\n確定嗎?');
+  }
   if(f.status!=='published'){
     if(wasPublished && !confirm('改成草稿後,同仁會暫時看不到這'+(__courseFormRequireVideo?'堂課':'份資料')+'(他們已有的觀看與測驗紀錄會保留)。\n\n確定要改成草稿嗎?')) return false;
     return true;
@@ -2284,7 +2400,7 @@ async function submitNewCourse(btn){
   if(!checkBeforeSave(f, false)) return;
   const restore = lockBtn(btn, '儲存中...');
   const nowIso = new Date().toISOString();
-  const course = {id:uid(), createdAt: nowIso, publishedAt: (f.status==='published')? nowIso : undefined, published: f.status==='published', kind: __courseFormRequireVideo? 'course':'doc', title:f.title, desc:f.desc, category:f.category, referenceOnly:f.referenceOnly, prerequisiteIds:f.prerequisiteIds, notifyEmails:f.notifyEmails, videos:f.videos, videoUrl:f.videos[0]? f.videos[0].url:'', quiz:f.quiz, materials:f.materials, targetDepts:f.targetDepts, targetStaffIds:f.targetStaffIds, quizExemptDepts:f.quizExemptDepts, quizExemptStaffIds:f.quizExemptStaffIds, lockExemptDepts:f.lockExemptDepts, lockExemptStaffIds:f.lockExemptStaffIds};
+  const course = {id:uid(), createdAt: nowIso, publishedAt: (f.status==='published')? nowIso : undefined, published: f.status==='published', publishAt: f.status==='scheduled'? f.publishAt : undefined, scheduledNotify: f.status==='scheduled'? f.scheduledNotify : undefined, kind: __courseFormRequireVideo? 'course':'doc', title:f.title, desc:f.desc, category:f.category, referenceOnly:f.referenceOnly, prerequisiteIds:f.prerequisiteIds, notifyEmails:f.notifyEmails, videos:f.videos, videoUrl:f.videos[0]? f.videos[0].url:'', quiz:f.quiz, materials:f.materials, targetDepts:f.targetDepts, targetStaffIds:f.targetStaffIds, quizExemptDepts:f.quizExemptDepts, quizExemptStaffIds:f.quizExemptStaffIds, lockExemptDepts:f.lockExemptDepts, lockExemptStaffIds:f.lockExemptStaffIds};
   try{ await saveCourse(course); }
   catch(e){ dbAlert('無法連線到資料庫,這堂課尚未儲存,請確認網路連線後再試一次。'); restore(); return; }
   try{
@@ -2307,7 +2423,10 @@ async function submitEditCourse(btn, id){
   try{ c = await loadCourse(id); }catch(e){ dbAlert('無法連線到資料庫,請確認網路連線後再試一次。'); restore(); return; }
   if(!c || c.deleted){ alert('找不到這筆資料,可能已被其他人刪除,請重新整理頁面。'); restore(); return; }
   const wasPubBefore = isPublished(c);
-  c.published = (f.status==='published'); if(c.published && !wasPubBefore) c.publishedAt = new Date().toISOString(); if(!c.kind) c.kind = __courseFormRequireVideo? 'course':'doc';
+  const dueButNotFlipped = (c.published===false && !isNaN(publishAtMs(c)) && Date.now()>=publishAtMs(c)); // time arrived, server has not finished it yet
+  c.published = (f.status==='published'); if(c.published && !wasPubBefore) c.publishedAt = new Date().toISOString();
+  if(f.status==='scheduled'){ c.publishAt = f.publishAt; c.scheduledNotify = f.scheduledNotify; }
+  else if(!(f.status==='published' && dueButNotFlipped)){ delete c.publishAt; delete c.scheduledNotify; } // only a due-but-unfinished schedule is kept, so its notification still goes out if(!c.kind) c.kind = __courseFormRequireVideo? 'course':'doc';
   c.title = f.title; c.desc = f.desc; c.category = f.category; c.referenceOnly = f.referenceOnly; c.prerequisiteIds = f.prerequisiteIds; c.notifyEmails = f.notifyEmails;
   if(__courseFormRequireVideo){ c.videos = f.videos; c.videoUrl = f.videos[0]? f.videos[0].url:''; }
   c.quiz = f.quiz; c.materials = f.materials; c.targetDepts = f.targetDepts; c.targetStaffIds = f.targetStaffIds;

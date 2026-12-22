@@ -263,7 +263,7 @@ function storageSet(key, value){
 
 /* Shared backend: Google Apps Script + Google Sheet */
 // Shown on the login screen and in the sidebar, so it is easy to tell which build is actually live.
-const APP_VERSION = '2026.12.22-V1 學習村測試版';
+const APP_VERSION = '2026.12.22-V2 學習村測試版';
 const API_URL = 'https://script.google.com/macros/s/AKfycbzECIWlnmrXBzrZUNwLVyxF7geQMGJK-QddoeWCzd5WtEDMdixD3sKhKKKYT2owa5LJcQ/exec';
 let __jsonpCounter = 0;
 function jsonpRequest(params, ms){
@@ -3389,8 +3389,13 @@ function vgScoreLabel(staffId, courseId){
   return '已完成';
 }
 function vgHouses(u){
+  let h = vgHouses0(u, false);
+  if(!h.length && isAdmin()){ h = vgHouses0(u, true); h.preview = h.length>0; }
+  return h;
+}
+function vgHouses0(u, all){
   const cfg = STATE.village; if(!cfg || !u) return [];
-  const mine = new Set(coursesForStaff(u).map(c=>c.id));
+  const mine = new Set((all? STATE.courses.filter(c=>isPublished(c)) : coursesForStaff(u)).map(c=>c.id));
   const seq = cfg.unlock!=='open';
   const out = [];
   let prevDone = true, curTaken = false;
@@ -3483,7 +3488,7 @@ function vgHeadHtml(u, hs){
   const lit = hs.filter(h=>h.done).length;
   const pct = x.total? Math.round(x.xp/x.total*100) : 0;
   const barPct = x.max? 100 : (x.next? Math.min(100, Math.round(x.xp/x.next*100)) : 0);
-  return `<small>${escapeHtml(STATE.village.name||'欣莘學習村')}</small>
+  return `<small>${escapeHtml(STATE.village.name||'欣莘學習村')}${hs.preview? ' · <b style="color:#b07a12">管理員預覽(顯示全部小屋)</b>' : ''}</small>
     <h1>${vgGreeting()},${escapeHtml(u.name)} 👋</h1>
     <div class="vg-lv">Lv.${x.lv+1} ${x.lvName}</div>
     <div class="vg-bar"><i style="width:${barPct}%"></i></div>

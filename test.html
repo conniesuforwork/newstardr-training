@@ -210,6 +210,13 @@
     #vgCert{position:static;background:#fff;display:block;padding:0;}
     .vg-cert .acts{display:none;} .vg-cert{box-shadow:none;max-width:none;}
   }
+  .vg-back{position:absolute;left:10px;top:10px;background:rgba(255,255,255,.92);border:none;border-radius:14px;padding:6px 12px;font-size:12.5px;font-weight:700;color:var(--vg-ink);cursor:pointer;box-shadow:0 3px 0 rgba(0,0,0,.08);}
+  .vg-test{margin-top:8px;font-size:12px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;}
+  .vg-test label{cursor:pointer;opacity:.85;} .vg-test.on label{opacity:1;font-weight:700;color:#9a6f1c;}
+  .vg-test button{border:1px solid #d9c7a2;background:#fff;border-radius:10px;padding:3px 10px;font-size:11.5px;cursor:pointer;color:var(--vg-ink);}
+  .vg-mini{height:6px;background:#f0e6d6;border-radius:6px;overflow:hidden;margin-top:5px;} .vg-mini i{display:block;height:100%;background:var(--vg-acc);border-radius:6px;}
+  .vg-tag.vg-isl{font-size:13px;padding:5px 12px;border-radius:16px;}
+  .vg-toast{position:fixed;left:50%;top:70px;transform:translateX(-50%);background:#4a3426;color:#fff;border-radius:18px;padding:10px 20px;font-size:14px;font-weight:700;z-index:9999;box-shadow:0 8px 24px rgba(0,0,0,.25);transition:opacity .5s;}
 
 </style>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.188.0/examples/jsm/"}}</script>
@@ -263,7 +270,7 @@ function storageSet(key, value){
 
 /* Shared backend: Google Apps Script + Google Sheet */
 // Shown on the login screen and in the sidebar, so it is easy to tell which build is actually live.
-const APP_VERSION = '2026.12.22-V2 學習村測試版';
+const APP_VERSION = '2026.12.22-V3 學習村測試版';
 const API_URL = 'https://script.google.com/macros/s/AKfycbzECIWlnmrXBzrZUNwLVyxF7geQMGJK-QddoeWCzd5WtEDMdixD3sKhKKKYT2owa5LJcQ/exec';
 let __jsonpCounter = 0;
 function jsonpRequest(params, ms){
@@ -3350,33 +3357,79 @@ function renderReports(){
 /* ---------- After render hooks ---------- */
 
 /* ===================================================================
-   學習村(遊戲化學習)
-   - 小屋 = 一組課程(關卡),進度完全沿用現有的「看完影片 / 通過測驗」判斷
-   - 設定(小屋、關卡)測試版只存在這台電腦的瀏覽器
+   學習村(遊戲化學習)— 多島版
+   - 一座島 = 一個部門/分類(有自己的主題),一棟建築 = 一堂課
+   - 每棟建築的關卡依序:📄 上課資料 → 🎬 影片 → 📝 測驗(沒有的項目自動略過)
+   - 建築「點亮」的規則完全沿用現有的課程完成判斷(有測驗要通過測驗,沒測驗看完影片)
+   - 設定(島、建築)測試版只存在這台電腦的瀏覽器
    =================================================================== */
 const VG_STORE_KEY = 'lms-village-test';
 const VG_LEVELS = [{name:'新手',at:0},{name:'見習生',at:.2},{name:'熟手',at:.45},{name:'達人',at:.75},{name:'莘之星',at:1}];
 const VG_XP_STAGE = 20, VG_XP_HOUSE = 100;
-const VG_ROOFS = [0x8a5a3c,0x9a6644,0x7a4e35,0xa4714c,0x8f6040,0x87593a,0x9a6644,0x7a4e35];
+const VG_THEMES = [
+  {key:'spa',name:'花園 SPA',icon:'🌸'},{key:'town',name:'小鎮街區',icon:'🏘'},{key:'harbor',name:'海港',icon:'⚓'},{key:'farm',name:'牧場',icon:'🐄'},
+  {key:'forest',name:'森林',icon:'🌲'},{key:'candy',name:'糖果',icon:'🍭'},{key:'space',name:'太空',icon:'🚀'},{key:'school',name:'學校',icon:'🏫'}
+];
+function vgThemeInfo(k){ return VG_THEMES.find(t=>t.key===k) || VG_THEMES[0]; }
 
-function villageDefault(){ return {enabled:false, name:'欣莘學習村', unlock:'sequential', certTitle:'職前訓練結業證書', houses:[]}; }
+function villageDefault(){ return {enabled:false, name:'欣莘學習村', unlock:'sequential', certTitle:'職前訓練結業證書', islands:[]}; }
 function villageLoad(){
   const v = storageGet(VG_STORE_KEY, null);
   const d = villageDefault();
   if(!v || typeof v!=='object') return d;
   const out = Object.assign(d, v);
-  if(!Array.isArray(out.houses)) out.houses = [];
+  /* 舊版(一座座小屋)自動轉成新版(島) */
+  if((!Array.isArray(out.islands) || !out.islands.length) && Array.isArray(v.houses) && v.houses.length){
+    out.islands = v.houses.map((h,i)=>({id:h.id||('i'+uid()), name:(h.name||'島').replace(/小屋$/,'島'), theme:VG_THEMES[i%VG_THEMES.length].key, welcome:h.welcome||'', badgeIcon:h.badgeIcon||'🏅', badgeName:h.badgeName||'', buildings:(h.stages||[]).slice()}));
+  }
+  if(!Array.isArray(out.islands)) out.islands = [];
+  delete out.houses;
   return out;
 }
 async function villageSave(){ storageSet(VG_STORE_KEY, STATE.village); }
-function vgHasHouses(){ return !!(STATE.village && STATE.village.houses && STATE.village.houses.length); }
+function vgHasIslands(){ return !!(STATE.village && STATE.village.islands && STATE.village.islands.length); }
 function vgVisibleForMe(){
-  if(!STATE.village || !STATE.village.enabled || !vgHasHouses()) return false;
+  if(!STATE.village || !STATE.village.enabled || !vgHasIslands()) return false;
   const u = currentUser(); if(!u) return false;
-  return vgHouses(u).length>0;
+  return vgIslands(u).length>0;
 }
 
-/* ---- 計算某人的學習村狀態 ---- */
+/* ---- 測試模式與本機進度旗標(資料不會寫進雲端) ---- */
+function vgTestOn(){ return storageGet('lms-vg-testmode', false) === true; }
+function vgProgAll(){ const s = storageGet('lms-vg-prog', {}); return (s && typeof s==='object')? s : {}; }
+function vgFlag(uid, cid, key){ const s = vgProgAll(); return !!(s[uid] && s[uid][cid] && s[uid][cid][key]); }
+function vgSetFlag(uid, cid, key){
+  const s = vgProgAll(); if(!s[uid]) s[uid] = {}; if(!s[uid][cid]) s[uid][cid] = {};
+  s[uid][cid][key] = true; storageSet('lms-vg-prog', s);
+}
+function vgSetTest(on){ storageSet('lms-vg-testmode', !!on); render(); }
+function vgResetSim(){
+  if(!confirm('把「測試用」的學習村進度全部清掉嗎?\n(只清測試用的點擊紀錄,不會動到任何真實的看影片、測驗紀錄)')) return;
+  storageSet('lms-vg-prog', {}); STATE.vgSel = null; render();
+}
+function vgToast(msg){
+  const t = document.createElement('div'); t.className = 'vg-toast'; t.textContent = msg; document.body.appendChild(t);
+  setTimeout(()=>{ t.style.opacity = '0'; }, 2600); setTimeout(()=>{ t.remove(); }, 3200);
+}
+
+/* ---- 一堂課有哪些關卡 ---- */
+function vgStepsDef(c, u){
+  const st = [];
+  if(c.materials && c.materials.length) st.push({key:'doc', icon:'📄', name:'上課資料'});
+  const hasVideo = !!((c.videos && c.videos.length) || c.videoUrl);
+  if(hasVideo) st.push({key:'video', icon:'🎬', name:'影片關'});
+  const sObj = STATE.staff.find(s=>s.id===u.id) || u;
+  if(c.quiz && c.quiz.length && !isQuizExempt(sObj, c)) st.push({key:'quiz', icon:'📝', name:'測驗關'});
+  if(!st.length) st.push({key:'video', icon:'✅', name:'完成這堂課'});
+  return st;
+}
+function vgRealFlag(u, c, key, steps){
+  const p = userProgress(u.id)[c.id] || {};
+  if(key==='doc') return (steps.length===1 && !!p.watched);
+  if(key==='video') return !!p.watched;
+  if(key==='quiz') return !!p.quizPassed;
+  return false;
+}
 function vgScoreLabel(staffId, courseId){
   const p = userProgress(staffId)[courseId];
   if(p && typeof p.quizScore==='number' && p.quizPassed){
@@ -3386,166 +3439,203 @@ function vgScoreLabel(staffId, courseId){
     if(s>=80) return '★★☆ '+s+' 分';
     return '★☆☆ '+s+' 分';
   }
+  if(vgFlag(staffId, courseId, 'quiz')) return '★★★ (測試)';
   return '已完成';
 }
-function vgHouses(u){
-  let h = vgHouses0(u, false);
-  if(!h.length && isAdmin()){ h = vgHouses0(u, true); h.preview = h.length>0; }
-  return h;
+
+/* ---- 計算某人的學習村狀態 ---- */
+function vgIslands(u){
+  let r = vgIslands0(u, false);
+  if(!r.length && isAdmin()){ r = vgIslands0(u, true); r.preview = r.length>0; }
+  return r;
 }
-function vgHouses0(u, all){
+function vgIslands0(u, all){
   const cfg = STATE.village; if(!cfg || !u) return [];
   const mine = new Set((all? STATE.courses.filter(c=>isPublished(c)) : coursesForStaff(u)).map(c=>c.id));
   const seq = cfg.unlock!=='open';
   const out = [];
-  let prevDone = true, curTaken = false;
-  (cfg.houses||[]).forEach((h, hi)=>{
-    const courses = (h.stages||[]).map(id=>STATE.courses.find(c=>c.id===id)).filter(c=>c && mine.has(c.id));
+  let prevIslandDone = true, curTaken = false;
+  (cfg.islands||[]).forEach((isl, ii)=>{
+    const courses = (isl.buildings||[]).map(id=>STATE.courses.find(c=>c.id===id)).filter(c=>c && mine.has(c.id));
     if(!courses.length) return;
-    const st = [];
+    const islandLocked = seq && !prevIslandDone;
+    const bs = [];
     courses.forEach((c,k)=>{
-      const done = isCourseComplete(u.id, c.id);
-      st.push({course:c, done, prevDone: k===0 || st[k-1].done, prereqLocked: isCourseLocked(u.id, c), prevTitle: k>0? courses[k-1].title : ''});
+      const defs = vgStepsDef(c, u);
+      const flags = defs.map(d=> vgRealFlag(u,c,d.key,defs) || vgFlag(u.id,c.id,d.key) || (d.key==='doc' && vgFlag(u.id,c.id,'doc')));
+      const realDone = isCourseComplete(u.id, c.id);
+      const done = realDone || flags.every(Boolean);
+      const prereq = isCourseLocked(u.id, c);
+      const prevDone = k===0 || bs[k-1].done;
+      const locked = !done && (islandLocked || (seq && !prevDone) || prereq);
+      let nowTaken = false;
+      const steps = defs.map((d,si)=>{
+        const sdone = done || flags[si];
+        const slocked = !sdone && (locked || flags.slice(0,si).some(f=>!f) && !done);
+        const now = !sdone && !slocked && !nowTaken; if(now) nowTaken = true;
+        return Object.assign({}, d, {done:sdone, locked:slocked, now});
+      });
+      bs.push({idx:k, course:c, steps, done, locked, prereq, doneSteps:steps.filter(s=>s.done).length,
+        lockReason: islandLocked? '先點亮上一座島' : prereq? '先完成前置課程' : (k>0? '先點亮「'+courses[k-1].title+'」' : '')});
     });
-    const done = st.every(s=>s.done);
-    const locked = seq && !prevDone;
-    let nowTaken = false;
-    st.forEach(s=>{
-      s.locked = !s.done && (locked || (seq && !s.prevDone) || s.prereqLocked);
-      if(!s.done && !s.locked && !nowTaken){ s.now = true; nowTaken = true; }
-      s.status = s.done? vgScoreLabel(u.id, s.course.id) : s.locked? ('通過 '+((seq && !s.prevDone && s.prevTitle)? s.prevTitle : (s.prereqLocked? '前置課程' : '前一關'))+' 解鎖') : (s.now? '進行中' : '可開始');
-    });
-    const o = {idx: out.length, cfgIdx: hi, house: h, stages: st, done, locked, doneCount: st.filter(s=>s.done).length};
-    o.state = done? 'done' : locked? 'locked' : 'open';
-    if(!done && !locked && !curTaken){ o.current = true; curTaken = true; }
+    const done = bs.every(b=>b.done);
+    const o = {idx: out.length, cfgIdx: ii, island: isl, buildings: bs, done, locked: islandLocked, doneCount: bs.filter(b=>b.done).length, total: bs.length};
+    o.state = done? 'done' : islandLocked? 'locked' : 'open';
+    if(!done && !islandLocked && !curTaken){ o.current = true; curTaken = true; }
+    const curB = bs.find(b=>!b.done && !b.locked);
+    if(curB) curB.current = true;
     out.push(o);
-    prevDone = prevDone && done;
+    prevIslandDone = prevIslandDone && done;
   });
   return out;
 }
-function vgXp(hs){
+function vgXp(is){
   let xp = 0, total = 0;
-  hs.forEach(h=>{
-    total += h.stages.length*VG_XP_STAGE + VG_XP_HOUSE;
-    xp += h.doneCount*VG_XP_STAGE + (h.done? VG_XP_HOUSE : 0);
+  is.forEach(i=>{
+    total += i.total*VG_XP_STAGE + VG_XP_HOUSE;
+    xp += i.doneCount*VG_XP_STAGE + (i.done? VG_XP_HOUSE : 0);
   });
   let lv = 0;
-  VG_LEVELS.forEach((l,i)=>{ if(total>0 && xp >= Math.ceil(total*l.at)) lv = i; });
+  VG_LEVELS.forEach((l,k)=>{ if(total>0 && xp >= Math.ceil(total*l.at)) lv = k; });
   const max = lv >= VG_LEVELS.length-1;
   const next = max? total : Math.ceil(total*VG_LEVELS[lv+1].at);
   return {xp, total, lv, lvName: VG_LEVELS[lv].name, next, max};
 }
 function vgTeam(){
   const res = {};
-  const staffs = activeStaff();
-  staffs.forEach(s=>{
-    vgHouses(s).forEach(h=>{
-      const key = h.house.id;
-      const r = res[key] || (res[key] = {total:0, done:0, pending:[]});
+  activeStaff().forEach(s=>{
+    vgIslands(s).forEach(i=>{
+      const r = res[i.island.id] || (res[i.island.id] = {total:0, done:0, pending:[]});
       r.total++;
-      if(h.done) r.done++; else r.pending.push(s.name);
+      if(i.done) r.done++; else r.pending.push(s.name);
     });
   });
   return res;
 }
-function vgGreeting(){
-  const h = new Date().getHours();
-  return h<11? '早安' : h<18? '午安' : '晚安';
-}
-function vgNum(i){ return '①②③④⑤⑥⑦⑧⑨⑩'[i] || String(i+1); }
+function vgGreeting(){ const h = new Date().getHours(); return h<11? '早安' : h<18? '午安' : '晚安'; }
+function vgNum(i){ return '①②③④⑤⑥⑦⑧⑨⑩⑪⑫'[i] || String(i+1); }
 
 /* ---- 狀態(只存這台裝置) ---- */
-STATE.vgSel = null;
+STATE.vgSel = null; STATE.vgIsl = null;
 function vgOpenState(){
   const s = storageGet('lms-vg-open', null);
-  return s && typeof s==='object'? s : {cur:true, map:false, team:false};
+  return s && typeof s==='object'? s : {cur:true, map:true, team:false};
 }
 function vgPrefer2d(){ return storageGet('lms-vg-2d', false) === true; }
+function vgCtx(){
+  const u = currentUser(); const is = vgIslands(u);
+  if(is.length===1) STATE.vgIsl = 0;
+  if(STATE.vgIsl!=null && STATE.vgIsl>=is.length) STATE.vgIsl = null;
+  if(STATE.vgIsl!=null){
+    const I = is[STATE.vgIsl];
+    if(STATE.vgSel==null || STATE.vgSel>=I.buildings.length){
+      const cur = I.buildings.find(b=>b.current) || I.buildings[I.buildings.length-1];
+      STATE.vgSel = cur.idx;
+    }
+  }
+  return {u, is, I: STATE.vgIsl!=null? is[STATE.vgIsl] : null};
+}
 
 /* ---- 畫面:學習村 ---- */
 let __vg = null; // 3D 場景控制器
-function vgUnmount(){
-  if(__vg){ try{ __vg.destroy(); }catch(e){} __vg = null; }
-}
+function vgUnmount(){ if(__vg){ try{ __vg.destroy(); }catch(e){} __vg = null; } }
 function renderVillage(){
-  const u = currentUser();
-  const hs = vgHouses(u);
-  if(!hs.length){
-    return `<div class="page-title">🏡 學習村</div><div class="card"><div class="empty">${isAdmin()? '學習村還沒有設定小屋。請到左邊「學習村設定」建立。' : '目前沒有為你開放的學習村關卡。'}</div></div>`;
-  }
-  if(STATE.vgSel==null || STATE.vgSel>=hs.length){
-    const cur = hs.find(h=>h.current) || hs[hs.length-1];
-    STATE.vgSel = cur.idx;
+  const c = vgCtx();
+  if(!c.is.length){
+    return `<div class="page-title">🏡 學習村</div><div class="card"><div class="empty">${isAdmin()? '學習村還沒有設定島嶼。請到左邊「學習村設定」建立。' : '目前沒有為你開放的學習村關卡。'}</div></div>`;
   }
   return `<div class="vg-wrap"><div class="vg" id="vgRoot">
-    <div class="vg-head" id="vgHead">${vgHeadHtml(u, hs)}</div>
+    <div class="vg-head" id="vgHead">${vgHeadHtml(c)}</div>
     <div class="vg-stage" id="vgStage"><div class="vg-labels" id="vgLabels"></div></div>
-    <div id="vgAccs" style="display:contents;">${vgAccsHtml(u, hs)}</div>
+    <div id="vgAccs" style="display:contents;">${vgAccsHtml(c)}</div>
   </div></div>`;
 }
-function vgHeadHtml(u, hs){
-  const x = vgXp(hs);
-  const lit = hs.filter(h=>h.done).length;
-  const pct = x.total? Math.round(x.xp/x.total*100) : 0;
+function vgHeadHtml(c){
+  const x = vgXp(c.is);
+  const lit = c.is.filter(i=>i.done).length;
   const barPct = x.max? 100 : (x.next? Math.min(100, Math.round(x.xp/x.next*100)) : 0);
-  return `<small>${escapeHtml(STATE.village.name||'欣莘學習村')}${hs.preview? ' · <b style="color:#b07a12">管理員預覽(顯示全部小屋)</b>' : ''}</small>
-    <h1>${vgGreeting()},${escapeHtml(u.name)} 👋</h1>
+  const on = vgTestOn();
+  const sub = c.I? (c.I.island.name+' · 已點亮 '+c.I.doneCount+' / '+c.I.total+' 棟') : ('已點亮 '+lit+' / '+c.is.length+' 座島');
+  return `<small>${escapeHtml(STATE.village.name||'欣莘學習村')}${c.is.preview? ' · <b style="color:#b07a12">管理員預覽(顯示全部島嶼)</b>' : ''}</small>
+    <h1>${vgGreeting()},${escapeHtml(c.u.name)} 👋</h1>
     <div class="vg-lv">Lv.${x.lv+1} ${x.lvName}</div>
     <div class="vg-bar"><i style="width:${barPct}%"></i></div>
-    <div class="vg-row"><span>已點亮 ${lit} / ${hs.length} 座小屋</span><span>${x.max? '已達最高等級 ✨' : x.xp+' / '+x.next+' XP'}</span></div>`;
+    <div class="vg-row"><span>${escapeHtml(sub)}</span><span>${x.max? '已達最高等級 ✨' : x.xp+' / '+x.next+' XP'}</span></div>
+    <div class="vg-test ${on?'on':''}"><label><input type="checkbox" ${on?'checked':''} onchange="vgSetTest(this.checked)"> 🧪 測試模式${on? '(點「模擬完成」就能直接過關,不會動到真實進度)' : ''}</label>${on? '<button onclick="vgResetSim()">↺ 重設測試進度</button>' : ''}</div>`;
 }
 function vgAccHtml(id, title, sum, body){
   const open = !!vgOpenState()[id];
   return `<div class="vg-acc ${open?'open':''}" id="vgA_${id}"><div class="vg-ah" onclick="vgToggle('${id}')"><b>${title}</b><span>${sum}</span><em>▾</em></div><div class="vg-ab">${body}</div></div>`;
 }
-function vgAccsHtml(u, hs){
-  const sel = hs[STATE.vgSel] || hs[0];
+function vgStepBtn(b, s){
+  const cid = b.course.id, test = vgTestOn();
+  if(s.locked) return '';
+  if(test){ return s.done? '' : `<button class="vg-go" onclick="vgSim('${cid}','${s.key}')">✔ 模擬完成</button>`; }
+  if(s.key==='doc') return `<button class="vg-go ${s.done?'ghost':''}" onclick="vgOpenDoc('${cid}')">${s.done? '再看一次' : '開啟'}</button>`;
+  if(s.key==='quiz') return `<button class="vg-go ${s.done?'ghost':''}" onclick="openCourse('${cid}')">${s.done? '複習' : '去測驗'}</button>`;
+  return `<button class="vg-go ${s.done?'ghost':''}" onclick="openCourse('${cid}')">${s.done? '複習' : '去看影片'}</button>`;
+}
+function vgAccsHtml(c){
+  if(c.I) return vgAccsIsland(c);
+  /* 群島總覽 */
   const team = vgTeam();
-  const allDone = hs.every(h=>h.done);
-  const curSum = sel.done? '已點亮 ✓' : sel.locked? '未解鎖 🔒' : '進行中 '+sel.doneCount+'/'+sel.stages.length;
-  /* 目前選的小屋 */
-  const h = sel.house;
+  const rows = c.is.map(i=>{
+    const th = vgThemeInfo(i.island.theme);
+    const p = i.total? Math.round(i.doneCount/i.total*100) : 0;
+    return `<div class="vg-hr ${i.done?'done':i.locked?'lk':'cur'}" onclick="vgEnter(${i.idx})"><u>${i.done?'✓':i.locked?'🔒':th.icon}</u><div style="flex:1;min-width:0;"><b>${escapeHtml(i.island.name)}</b><div class="vg-mini"><i style="width:${p}%"></i></div></div><span>${i.done? '已點亮' : i.locked? '未解鎖' : i.doneCount+'/'+i.total+' 棟'}</span></div>`;
+  }).join('');
+  const lit = c.is.filter(i=>i.done).length;
+  const badges = c.is.filter(i=>i.island.badgeName).map(i=>`<span class="vg-badge ${i.done?'':'off'}">${i.island.badgeIcon||'🏅'} ${escapeHtml(i.island.badgeName)}</span>`).join('');
+  const all = c.is.every(i=>i.done);
+  const cert = all? `<button class="vg-cert-btn" onclick="vgShowCert()">🏆 領取${escapeHtml(STATE.village.certTitle||'結業證書')}</button>` : '';
+  const trs = c.is.map(i=>{
+    const t = team[i.island.id] || {total:0,done:0,pending:[]}; const p = t.total? Math.round(t.done/t.total*100) : 0;
+    return `<div class="vg-tr"><span>${escapeHtml(i.island.name)}</span><i><s style="width:${p}%"></s></i><em>${t.done}/${t.total}</em></div>`;
+  }).join('');
+  return vgAccHtml('map','🗺️ 島嶼地圖','點島進入',rows) + vgAccHtml('team','🤝 同事進度','已點亮 '+lit+'/'+c.is.length+' 座',trs+'<div class="vg-say">只看得到各島的完成人數,想知道誰還沒完成,可以進到島上看喔。</div>') + vgAccHtml('cur','🏅 我的徽章', lit+' / '+c.is.length, (badges||'<span class="muted">完成各座島就能拿到徽章</span>')+cert);
+}
+function vgAccsIsland(c){
+  const I = c.I, b = I.buildings[STATE.vgSel] || I.buildings[0];
+  const th = vgThemeInfo(I.island.theme);
+  const team = vgTeam(); const t = team[I.island.id];
+  /* 目前建築 */
+  const nb = b.steps.filter(s=>!s.done).length;
+  const sum = b.done? '已點亮 ✓' : b.locked? '未解鎖 🔒' : '進行中 '+b.doneSteps+'/'+b.steps.length+' 關';
   let say;
-  if(h.welcome && h.welcome.trim()) say = escapeHtml(h.welcome.trim());
-  else if(sel.done) say = '太棒了!「'+escapeHtml(h.name)+'」已經點亮囉 ✨';
-  else if(sel.locked){ const prev = hs[sel.idx-1]; say = '先點亮「'+escapeHtml(prev? prev.house.name : '上一座小屋')+'」,這裡就會開門喔!'; }
-  else say = '再通過 '+(sel.stages.length-sel.doneCount)+' 關,就能點亮「'+escapeHtml(h.name)+'」囉!';
-  const stagesHtml = sel.stages.map((s,k)=>{
+  if(b.done) say = '太棒了!「'+escapeHtml(b.course.title)+'」已經點亮囉 ✨';
+  else if(b.locked) say = escapeHtml(b.lockReason||'先完成前面的課程')+',這裡就會開門喔!';
+  else if(I.island.welcome && I.island.welcome.trim()) say = escapeHtml(I.island.welcome.trim());
+  else say = '再完成 '+nb+' 個關卡,就能點亮「'+escapeHtml(b.course.title)+'」囉!';
+  const pct = b.steps.length? Math.round(b.doneSteps/b.steps.length*100) : 0;
+  const stepsHtml = b.steps.map(s=>{
     const cls = s.done? 'done' : s.locked? 'lk' : (s.now? 'now' : '');
-    const icon = s.done? '✓' : s.locked? '🔒' : (k+1);
-    const btn = s.done? `<button class="vg-go ghost" onclick="openCourse('${s.course.id}')">複習</button>` : (s.locked? '' : `<button class="vg-go" onclick="openCourse('${s.course.id}')">${s.now? '開始' : '進入'}</button>`);
-    return `<div class="vg-st ${cls}"><u>${icon}</u><div><b>${vgNum(sel.idx)}-${k+1} ${escapeHtml(s.course.title||'')}</b><small>${s.done? s.status : s.locked? '🔒 '+escapeHtml(s.status) : '▶ '+s.status}</small></div>${btn}</div>`;
+    const sub = s.done? (s.key==='quiz'? vgScoreLabel(c.u.id, b.course.id) : '已完成') : s.locked? '🔒 先完成上一關' : '▶ 進行中';
+    return `<div class="vg-st ${cls}"><u>${s.done? '✓' : s.locked? '🔒' : s.icon}</u><div><b>${s.icon} ${s.name}</b><small>${sub}</small></div>${vgStepBtn(b, s)}</div>`;
   }).join('');
-  const pct = sel.stages.length? Math.round(sel.doneCount/sel.stages.length*100) : 0;
-  const badge = h.badgeName? ((h.badgeIcon||'🏅')+' '+escapeHtml(h.badgeName)) : '';
-  const curBody = `<div class="vg-bar" style="background:#f0e6d6;margin:0 0 6px;"><i style="width:${pct}%"></i></div>${stagesHtml}
+  const badge = I.island.badgeName? ((I.island.badgeIcon||'🏅')+' '+escapeHtml(I.island.badgeName)) : '';
+  const curBody = `<div class="vg-bar" style="background:#f0e6d6;margin:0 0 6px;"><i style="width:${pct}%"></i></div>${stepsHtml}
     <div class="vg-say"><b>莘寶</b> ${say}</div>
-    <div class="vg-reward">點亮獎勵:+${VG_XP_HOUSE} XP${badge? ' · 專屬徽章 '+badge : ''}</div>`;
-  /* 學習地圖 */
-  const dots = hs.map(x=>x.done? '✓' : x.locked? '🔒' : '▶').join(' ');
-  const rows = hs.map(x=>`<div class="vg-hr ${x.done?'done':x.locked?'lk':'cur'}" onclick="vgSelect(${x.idx})"><u>${x.done?'✓':x.locked?'🔒':'▶'}</u><b>${vgNum(x.idx)} ${escapeHtml(x.house.name)}</b><span>${x.done? '已通關' : x.locked? '未解鎖' : '進行中 '+x.doneCount+'/'+x.stages.length}</span></div>`).join('');
-  const badges = hs.filter(x=>x.house.badgeName).map(x=>`<span class="vg-badge ${x.done?'':'off'}">${x.house.badgeIcon||'🏅'} ${escapeHtml(x.house.badgeName)}</span>`).join('');
-  const certBtn = allDone? `<button class="vg-cert-btn" onclick="vgShowCert()">🏆 領取${escapeHtml(STATE.village.certTitle||'結業證書')}</button>` : '';
-  const mapBody = rows + (badges? `<div class="vg-badges">${badges}</div>` : '') + certBtn;
-  /* 同事進度 */
-  const trs = hs.map(x=>{
-    const t = team[x.house.id] || {total:0,done:0,pending:[]};
-    const p = t.total? Math.round(t.done/t.total*100) : 0;
-    return `<div class="vg-tr"><span>${escapeHtml(x.house.name)}</span><i><s style="width:${p}%"></s></i><em>${t.done}/${t.total}</em></div>`;
-  }).join('');
-  const st = team[h.id];
+    <div class="vg-reward">每過一關 +${VG_XP_STAGE} XP · 點亮整座島 +${VG_XP_HOUSE} XP${badge? ' · 島徽章 '+badge : ''}</div>`;
+  /* 島上建築清單 */
+  const rows = I.buildings.map(x=>`<div class="vg-hr ${x.done?'done':x.locked?'lk':'cur'}" onclick="vgSelect(${x.idx})"><u>${x.done?'✓':x.locked?'🔒':'▶'}</u><b>${vgNum(x.idx)} ${escapeHtml(x.course.title||'')}</b><span>${x.done? '已點亮' : x.locked? '未解鎖' : x.doneSteps+'/'+x.steps.length+' 關'}</span></div>`).join('');
+  const certBtn = c.is.every(i=>i.done)? `<button class="vg-cert-btn" onclick="vgShowCert()">🏆 領取${escapeHtml(STATE.village.certTitle||'結業證書')}</button>` : '';
+  const mapBody = rows + certBtn;
+  /* 同事進度(只有完成/未完成) */
   let note = '';
-  if(st && st.pending.length){
-    const names = st.pending.slice(0,6).map(escapeHtml).join('、') + (st.pending.length>6? ' 等 '+st.pending.length+' 人' : '');
-    note = `<div class="vg-say">還沒完成「${escapeHtml(h.name)}」:${names}。可以互相提醒喔 🤝</div>`;
-  } else if(st){ note = `<div class="vg-say">大家都完成「${escapeHtml(h.name)}」了,太厲害了 🎉</div>`; }
-  const teamSum = st? escapeHtml(h.name)+' '+st.done+'/'+st.total : '';
-  return vgAccHtml('map','🗺️ 學習地圖', dots, mapBody) + vgAccHtml('team','🤝 同事進度', teamSum, trs+note) + vgAccHtml('cur','🏠 '+vgNum(sel.idx)+' '+escapeHtml(h.name), curSum, curBody);
+  const pend = t? t.pending : [];
+  if(t && pend.length){
+    const names = pend.slice(0,6).map(escapeHtml).join('、') + (pend.length>6? ' 等 '+pend.length+' 人' : '');
+    note = `<div class="vg-say">還沒點亮「${escapeHtml(I.island.name)}」:${names}。可以互相提醒喔 🤝</div>`;
+  } else if(t){ note = `<div class="vg-say">大家都點亮「${escapeHtml(I.island.name)}」了,太厲害了 🎉</div>`; }
+  const teamBody = (t? `<div class="vg-tr"><span>${escapeHtml(I.island.name)}</span><i><s style="width:${t.total? Math.round(t.done/t.total*100):0}%"></s></i><em>${t.done}/${t.total}</em></div>` : '') + note;
+  return vgAccHtml('cur','🏠 '+vgNum(b.idx)+' '+escapeHtml(b.course.title||''), sum, curBody)
+    + vgAccHtml('map', th.icon+' '+escapeHtml(I.island.name)+' 的建築', I.doneCount+'/'+I.total, mapBody)
+    + vgAccHtml('team','🤝 同事進度', t? t.done+'/'+t.total+' 人' : '', teamBody);
 }
 function vgRefreshPanels(){
-  const u = currentUser(); const hs = vgHouses(u);
-  const a = document.getElementById('vgAccs'); if(a) a.innerHTML = vgAccsHtml(u, hs);
-  const hd = document.getElementById('vgHead'); if(hd) hd.innerHTML = vgHeadHtml(u, hs);
+  const c = vgCtx();
+  const a = document.getElementById('vgAccs'); if(a) a.innerHTML = vgAccsHtml(c);
+  const hd = document.getElementById('vgHead'); if(hd) hd.innerHTML = vgHeadHtml(c);
 }
 function vgToggle(id){
   const s = vgOpenState(); s[id] = !s[id]; storageSet('lms-vg-open', s);
@@ -3555,8 +3645,38 @@ function vgSelect(i){
   STATE.vgSel = i;
   const s = vgOpenState(); s.cur = true; storageSet('lms-vg-open', s);
   vgRefreshPanels();
-  if(__vg && __vg.select) __vg.select(i);
-  else vgFallbackMark();
+  if(__vg && __vg.select) __vg.select(i); else vgFallbackMark();
+}
+function vgEnter(i){ STATE.vgIsl = i; STATE.vgSel = null; render(); }
+function vgBack(){ STATE.vgIsl = null; STATE.vgSel = null; render(); }
+
+/* ---- 過關動作 ---- */
+function vgOpenDoc(cid){
+  const u = currentUser(); const c = STATE.courses.find(x=>x.id===cid); if(!u || !c) return;
+  vgSetFlag(u.id, cid, 'doc');
+  const m = (c.materials||[])[0];
+  if(m && m.url) window.open(m.url, '_blank', 'noopener');
+  render();
+}
+function vgSim(cid, key){
+  const u = currentUser(); if(!u) return;
+  const before = vgIslands(u);
+  vgSetFlag(u.id, cid, key);
+  const after = vgIslands(u);
+  /* 提示:點亮了建築 / 整座島 */
+  let msg = '';
+  after.forEach((I,ii)=>{
+    const ob = before[ii]; if(!ob) return;
+    I.buildings.forEach((b,bi)=>{ if(b.done && ob.buildings[bi] && !ob.buildings[bi].done) msg = '✨ 點亮了「'+b.course.title+'」!(+'+(VG_XP_STAGE)+' XP)'; });
+    if(I.done && !ob.done) msg = '🎉 整座「'+I.island.name+'」點亮了!'+(after[ii+1]? '下一座島解鎖囉' : '全部完成!可以領結業證書');
+  });
+  if(STATE.vgIsl!=null && after[STATE.vgIsl]){
+    const I = after[STATE.vgIsl];
+    const cur = I.buildings.find(b=>b.current);
+    if(cur) STATE.vgSel = cur.idx;
+  }
+  if(msg) vgToast(msg);
+  render();
 }
 
 /* ---- 結業證書 ---- */
@@ -3573,8 +3693,8 @@ function vgCertDate(u){
 }
 function vgShowCert(){
   const u = currentUser();
-  const hs = vgHouses(u);
-  const badges = hs.filter(x=>x.house.badgeName).map(x=>`<span class="vg-badge">${x.house.badgeIcon||'🏅'} ${escapeHtml(x.house.badgeName)}</span>`).join('');
+  const is = vgIslands(u);
+  const badges = is.filter(x=>x.island.badgeName).map(x=>`<span class="vg-badge">${x.island.badgeIcon||'🏅'} ${escapeHtml(x.island.badgeName)}</span>`).join('');
   const el = document.createElement('div');
   el.id = 'vgCert';
   el.innerHTML = `<div class="vg-cert"><div style="margin-bottom:6px;">${vgStarSvg(84)}</div>
@@ -3584,7 +3704,7 @@ function vgShowCert(){
       <div style="font-size:12px;opacity:.7;margin-top:2px;">欣莘醫美集團</div>
       <h2>${escapeHtml(STATE.village.certTitle||'結業證書')}</h2>
       <div class="nm">${escapeHtml(u.name)}</div>
-      <div style="font-size:13px;line-height:1.7;">已完成全部小屋的課程,並通過各項測驗,特此證明。</div>
+      <div style="font-size:13px;line-height:1.7;">已完成全部島嶼的課程,並通過各項測驗,特此證明。</div>
       <div class="vg-badges" style="justify-content:center;">${badges}</div>
       <div class="ft"><span>${vgCertDate(u)}</span><span>人資部 · 欣莘醫美集團</span></div>
     </div>
@@ -3593,70 +3713,202 @@ function vgShowCert(){
 }
 
 /* ---- 2D 簡易版(裝置不支援 3D,或使用者自己選擇時) ---- */
-function vgFallbackMount(stage, hs){
+function vgFallbackMount(stage, c){
   const lab = document.getElementById('vgLabels'); if(lab) lab.innerHTML = '';
   const f = document.createElement('div'); f.className = 'vg-fallback'; f.id = 'vgFallback';
-  f.innerHTML = hs.map(h=>`<div class="vg-tile ${h.locked?'lk':''} ${h.idx===STATE.vgSel?'sel':''}" data-i="${h.idx}" onclick="vgSelect(${h.idx})"><span class="em">${h.done?'🏡':h.locked?'🔒':'🏠'}</span>${vgNum(h.idx)} ${escapeHtml(h.house.name)}<small>${h.done?'已通關 ✓':h.locked?'未解鎖':'進行中 '+h.doneCount+'/'+h.stages.length}</small></div>`).join('');
+  if(c.I){
+    f.innerHTML = c.I.buildings.map(b=>`<div class="vg-tile ${b.locked?'lk':''} ${b.idx===STATE.vgSel?'sel':''}" data-i="${b.idx}" onclick="vgSelect(${b.idx})"><span class="em">${b.done?'🏡':b.locked?'🔒':'🏠'}</span>${vgNum(b.idx)} ${escapeHtml(b.course.title||'')}<small>${b.done?'已點亮 ✓':b.locked?'未解鎖':'進行中 '+b.doneSteps+'/'+b.steps.length}</small></div>`).join('');
+  } else {
+    f.innerHTML = c.is.map(i=>`<div class="vg-tile ${i.locked?'lk':''}" onclick="vgEnter(${i.idx})"><span class="em">${i.done?'🏝':i.locked?'🔒':vgThemeInfo(i.island.theme).icon}</span>${escapeHtml(i.island.name)}<small>${i.done?'已點亮 ✓':i.locked?'未解鎖':'進行中 '+i.doneCount+'/'+i.total}</small></div>`).join('');
+  }
   stage.appendChild(f);
 }
 function vgFallbackMark(){
   document.querySelectorAll('#vgFallback .vg-tile').forEach(t=>t.classList.toggle('sel', Number(t.dataset.i)===STATE.vgSel));
 }
-function vgToggle2d(){
-  storageSet('lms-vg-2d', !vgPrefer2d());
-  render();
-}
+function vgToggle2d(){ storageSet('lms-vg-2d', !vgPrefer2d()); render(); }
 function vgAfterRender(){
   vgUnmount();
   if(STATE.view!=='village') return;
   const stage = document.getElementById('vgStage'); if(!stage) return;
-  const u = currentUser(); const hs = vgHouses(u); if(!hs.length) return;
+  const c = vgCtx(); if(!c.is.length) return;
   const btn = document.createElement('button'); btn.className='vg-mode'; btn.textContent = vgPrefer2d()? '改用 3D 小島' : '改用簡易版';
   btn.onclick = vgToggle2d; stage.appendChild(btn);
-  const use3d = !vgPrefer2d();
-  if(!use3d){ vgFallbackMount(stage, hs); return; }
+  if(c.I && c.is.length>1){ const bk = document.createElement('button'); bk.className='vg-back'; bk.textContent='← 回群島'; bk.onclick = vgBack; stage.appendChild(bk); }
+  if(vgPrefer2d()){ vgFallbackMount(stage, c); return; }
   const loading = document.createElement('div'); loading.className='vg-hint'; loading.id='vgLoading'; loading.textContent='小島載入中…'; stage.appendChild(loading);
   vgLoad3d().then(lib=>{
     if(STATE.view!=='village' || !document.getElementById('vgStage')) return;
     try{
-      __vg = vgBuildScene(lib, stage, hs);
+      __vg = vgBuildScene(lib, stage, {mode: c.I? 'island':'arch', islands: c.is, isl: STATE.vgIsl});
       const ld = document.getElementById('vgLoading'); if(ld) ld.remove();
-      const hint = document.createElement('div'); hint.className='vg-hint'; hint.textContent='☝ 用手指或滑鼠拖曳,可以旋轉小島'; stage.appendChild(hint);
+      const hint = document.createElement('div'); hint.className='vg-hint'; hint.textContent = c.I? '☝ 拖曳旋轉小島,點建築選關卡' : '☝ 拖曳旋轉群島,點一座島進入'; stage.appendChild(hint);
       setTimeout(()=>{ hint.style.transition='opacity 1s'; hint.style.opacity='0'; }, 6000);
     }catch(e){
       console.error('3D 建立失敗,改用簡易版', e);
       const ld = document.getElementById('vgLoading'); if(ld) ld.remove();
-      vgFallbackMount(stage, hs);
+      vgFallbackMount(stage, c);
     }
   }).catch(e=>{
     console.error('3D 載入失敗,改用簡易版', e);
     const ld = document.getElementById('vgLoading'); if(ld) ld.remove();
-    if(document.getElementById('vgStage')) vgFallbackMount(stage, hs);
+    if(document.getElementById('vgStage')) vgFallbackMount(stage, c);
   });
 }
+/* ---- 主題島建築(黏土風 3D) ---- */
+function vgThemeKit(THREE, RoundedBoxGeometry){
+const M=(c,o={})=>new THREE.MeshStandardMaterial({color:c,roughness:.62,metalness:0,...o});
+const clay=(g,m,x=0,y=0,z=0)=>{const o=new THREE.Mesh(g,m);o.position.set(x,y,z);o.castShadow=o.receiveShadow=true;return o};
+const RB=(w,h,d,r=.18)=>new RoundedBoxGeometry(w,h,d,5,r);
+const cyl=(r1,r2,h,s=24)=>new THREE.CylinderGeometry(r1,r2,h,s);
+const sph=(r)=>new THREE.SphereGeometry(r,24,16);
+const roofG=(w,h,d)=>{const sh=new THREE.Shape();sh.moveTo(-w,0);sh.lineTo(w,0);sh.lineTo(0,h);sh.closePath();const g=new THREE.ExtrudeGeometry(sh,{depth:d,bevelEnabled:true,bevelThickness:.12,bevelSize:.12,bevelSegments:8});g.translate(0,0,-d/2);return g};
+const GL=()=>M(0xcfe6f2,{roughness:.2});
+const THEMES={
+ farm:{name:'牧場',icon:'🐄',ground:0xcfe0a0,soil:0x93684a,kinds:['barn','farmhouse','silo','farmshop']},
+ spa:{name:'花園 SPA',icon:'🌸',ground:0xe6e0b6,soil:0x93684a,kinds:['flowershop','hotspring','green','gazebo']},
+ town:{name:'小鎮街區',icon:'🏘',ground:0xcdd5b8,soil:0x8a6a56,kinds:['cafe','bakery','books','clinic']},
+ harbor:{name:'海港',icon:'⚓',ground:0xeadcb0,soil:0x9a7a58,kinds:['lighthouse','warehouse','boathouse','fishmarket']},
+ forest:{name:'森林',icon:'🌲',ground:0xa9c78a,soil:0x7a553c,kinds:['treehouse','cabin','tent','cabin']},
+ candy:{name:'糖果',icon:'🍭',ground:0xf8d4e2,soil:0xd9a08e,kinds:['candyhouse','cupcake','icecream','candyhouse']},
+ space:{name:'太空',icon:'🚀',ground:0xbfc6dc,soil:0x6f7390,kinds:['dome','rocket','dish','module']},
+ school:{name:'學校',icon:'🏫',ground:0xcfe3a8,soil:0x93684a,kinds:['school','library','gym','bus']}
+};
+const shop=(g,wall,awn,roof,lock)=>{g.add(clay(RB(1.7,1.1,1.3,.2),M(wall),0,.62,0));g.add(clay(RB(1.8,.2,1.4,.08),M(roof),0,1.28,0));
+for(let i=0;i<6;i++){const a=clay(RB(.28,.1,.62,.04),M(i%2?0xfff6e3:awn),-.7+i*.28,1.0,.95);a.rotation.x=.45;g.add(a)}
+g.add(clay(RB(.4,.62,.12,.05),M(0xd9a93e),.35,.4,.68));g.add(clay(RB(.55,.5,.1,.05),GL(),-.45,.62,.68))};
+const house=(g,wall,roof,door=0xd9a93e)=>{g.add(clay(RB(1.5,1.05,1.3,.22),M(wall),0,.62,0));g.add(clay(roofG(1.05,.85,1.25),M(roof,{roughness:.55}),0,1.16,0));g.add(clay(RB(.38,.55,.14,.06),M(door,{roughness:.5}),0,.4,.69));[-.45,.45].forEach(x=>g.add(clay(RB(.28,.28,.12,.06),GL(),x,.78,.69)));g.add(clay(RB(.2,.5,.2,.06),M(roof),-.5,2.0,-.2))};
+const B={
+ barn:g=>{g.add(clay(RB(1.8,1.0,1.4,.2),M(0xd69a7c),0,.58,0));g.add(clay(roofG(1.2,.8,1.5),M(0x8a5a3c),0,1.08,0));g.add(clay(RB(.62,.7,.1,.05),M(0xfff6e3),0,.45,.72));const x1=clay(RB(.06,.9,.06,.02),M(0xc9a27a),0,.45,.79);x1.rotation.z=.6;const x2=x1.clone();x2.rotation.z=-.6;g.add(x1,x2)},
+ farmhouse:g=>house(g,0xfff6e3,0xb9503c),
+ silo:g=>{g.add(clay(cyl(.5,.5,1.6),M(0xe6d9c0),0,.85,0));g.add(clay(new THREE.SphereGeometry(.5,24,12,0,Math.PI*2,0,Math.PI/2),M(0xb9503c),0,1.65,0));g.add(clay(RB(.5,.6,.5,.1),M(0xd69a7c),.85,.3,.2))},
+ farmshop:g=>shop(g,0xfff6e3,0x8fbf6a,0xb98b5c),
+ flowershop:g=>{shop(g,0xfdeef0,0xf2a0b0,0xe9b8c0);[[-.5,.95],[.5,.95]].forEach(([x,z])=>{g.add(clay(cyl(.12,.1,.16),M(0xc98a78),x,.1,z+.05));g.add(clay(sph(.12),M(0xff9fb5),x,.28,z+.05))})},
+ hotspring:g=>{house(g,0xf3e6cf,0xb77a5c);g.add(clay(cyl(.55,.55,.1,32),M(0xbfe3ee,{roughness:.15}),1.1,.08,.5));[[.9,.5,.9],[1.1,.8,.7],[1.3,1.1,.6]].forEach(([x,y,z],i)=>g.add(clay(sph(.1+i*.04),M(0xffffff,{transparent:true,opacity:.7}),x,y,z)))},
+ green:g=>{g.add(clay(RB(1.6,.3,1.3,.12),M(0xe9d9bf),0,.2,0));const m=new THREE.MeshPhysicalMaterial({color:0xcdeee2,transparent:true,opacity:.5,roughness:.1,clearcoat:1});g.add(clay(RB(1.5,.85,1.2,.15),m,0,.75,0));g.add(clay(roofG(.78,.5,1.18),m,0,1.18,0));[[-.4,.2],[.2,-.1],[.45,.3]].forEach(([x,z])=>g.add(clay(sph(.2),M(0x86ad57),x,.62,z)))},
+ gazebo:g=>{[[-.6,-.6],[.6,-.6],[-.6,.6],[.6,.6]].forEach(([x,z])=>g.add(clay(cyl(.07,.07,1.2),M(0xfff6e3),x,.65,z)));g.add(clay(cyl(.05,.95,.6,8),M(0xe9a0b0),0,1.5,0));g.add(clay(cyl(.7,.7,.08,24),M(0xe6dccb),0,.06,0))},
+ cafe:g=>{shop(g,0xfff1dc,0xa86a4c,0x8a5a3c);g.add(clay(cyl(.2,.2,.05),M(0xffffff),1.05,.35,.5));g.add(clay(cyl(.03,.03,.35),M(0x8a6048),1.05,.18,.5))},
+ bakery:g=>{house(g,0xf7e0b8,0xc27a4a);g.add(clay(RB(.5,.12,.12,.04),M(0xfff6e3),0,1.05,.7))},
+ books:g=>{g.add(clay(RB(1.2,1.7,1.2,.2),M(0xe9d3c3),0,.95,0));g.add(clay(roofG(.85,.7,1.15),M(0x7a6aa6),0,1.8,0));g.add(clay(RB(.34,.5,.1,.05),M(0xd9a93e),0,.35,.62));[-.3,.3].forEach(x=>g.add(clay(RB(.3,.3,.1,.05),GL(),x,1.1,.62)))},
+ clinic:g=>{g.add(clay(RB(1.7,1.25,1.3,.2),M(0xffffff),0,.7,0));g.add(clay(RB(1.8,.2,1.4,.08),M(0xe9a0a8),0,1.38,0));const rd=M(0xe86a7a);g.add(clay(RB(.34,.1,.1,.03),rd,0,1.05,.68),clay(RB(.1,.34,.1,.03),rd,0,1.05,.68));g.add(clay(RB(.4,.55,.12,.05),M(0xd9a93e),0,.4,.68))},
+ lighthouse:g=>{for(let i=0;i<4;i++)g.add(clay(cyl(.42-i*.04,.46-i*.04,.45),M(i%2?0xe86a5a:0xffffff),0,.25+i*.45,0));g.add(clay(cyl(.4,.4,.1),M(0x5a4a40),0,2.1,0));g.add(clay(sph(.22),M(0xffe08a,{emissive:0xffc040,emissiveIntensity:.5}),0,2.3,0));g.add(clay(cyl(.02,.42,.35,16),M(0xe86a5a),0,2.65,0))},
+ warehouse:g=>{g.add(clay(RB(1.9,.95,1.3,.18),M(0x9fb4cc),0,.55,0));g.add(clay(roofG(1.15,.5,1.35),M(0x6f87a6),0,1.02,0));g.add(clay(RB(.8,.7,.1,.05),M(0xe9d9bf),0,.4,.68));g.add(clay(RB(.3,.3,.3,.05),M(0xc9a27a),1.2,.18,.4))},
+ boathouse:g=>house(g,0xdce9f2,0x5f87b0),
+ fishmarket:g=>shop(g,0xf1f6f8,0x5f9fcf,0x8ea6c2),
+ treehouse:g=>{g.add(clay(cyl(.28,.38,1.5),M(0x8a6048),0,.75,0));g.add(clay(sph(.8),M(0x7fae5a),0,1.9,0));g.add(clay(RB(1.0,.7,.9,.15),M(0xd9b58a),0,1.55,.35));g.add(clay(roofG(.7,.5,.9),M(0xb9503c),0,1.9,.35));g.add(clay(RB(.15,.9,.05,.02),M(0xc9a27a),.4,.5,.75))},
+ cabin:g=>{house(g,0xc9a27a,0x6a4a38,0x8a5a3c);for(let i=0;i<3;i++)g.add(clay(cyl(.03,.03,1.52,8),M(0xa5835d),0,.3+i*.3,.7)).rotation.z=Math.PI/2},
+ tent:g=>{g.add(clay(cyl(.02,.95,1.3,4),M(0xe8a34a),0,.7,0));g.add(clay(RB(.4,.7,.05,.03),M(0x6a4a38),0,.38,.62));g.add(clay(cyl(.02,.02,.3),M(0x8a6048),0,1.45,0))},
+ candyhouse:g=>{house(g,0xffe0ec,0xa8e0d0,0xffd36b);[[-.8,.2],[.9,.2],[0,1.2]].forEach(([x,y],i)=>g.add(clay(sph(.13),M([0xff9fb5,0xffd36b,0xa8e0d0][i]),x*.9,y+.9,.7)))},
+ cupcake:g=>{g.add(clay(cyl(.65,.5,.7),M(0xe9a0b0),0,.4,0));g.add(clay(sph(.62),M(0xfff0f4),0,1.05,0));g.add(clay(sph(.36),M(0xfff0f4),0,1.55,0));g.add(clay(sph(.12),M(0xe84a5a),0,1.95,0))},
+ icecream:g=>{g.add(clay(cyl(.6,.05,1.3),M(0xe6b66a),0,.7,0));g.add(clay(sph(.6),M(0xffc8dc),0,1.5,0));g.add(clay(sph(.45),M(0xcdeee2),0,2.0,0));g.add(clay(sph(.1),M(0xe84a5a),0,2.45,0))},
+ dome:g=>{g.add(clay(new THREE.SphereGeometry(.95,32,16,0,Math.PI*2,0,Math.PI/2),M(0xf4f6fb),0,.1,0));g.add(clay(RB(.4,.55,.12,.05),M(0x7a86b0),0,.35,.9));g.add(clay(cyl(.03,.03,.7),M(0xcfd6e8),.5,1.2,0));g.add(clay(sph(.07),M(0xe86a5a),.5,1.6,0))},
+ rocket:g=>{g.add(clay(cyl(.4,.4,1.5),M(0xf4f6fb),0,.95,0));g.add(clay(cyl(.02,.4,.7),M(0xe86a5a),0,2.0,0));g.add(clay(sph(.16),M(0x7ac0e6),0,1.2,.36));[0,2.1,4.2].forEach(a=>{const f=clay(RB(.12,.6,.5,.04),M(0xe86a5a),Math.sin(a)*.5,.4,Math.cos(a)*.5);f.rotation.y=a;g.add(f)})},
+ dish:g=>{g.add(clay(cyl(.5,.6,.3),M(0xdde2ee),0,.15,0));g.add(clay(cyl(.05,.05,.8),M(0xaab2c8),0,.7,0));const d=clay(new THREE.SphereGeometry(.7,24,12,0,Math.PI*2,0,Math.PI/2.2),M(0xffffff),0,1.15,0);d.rotation.x=2.3;g.add(d)},
+ module:g=>{const c=clay(cyl(.55,.55,1.6),M(0xdde2ee),0,.7,0);c.rotation.z=Math.PI/2;g.add(c);g.add(clay(sph(.55),M(0xdde2ee),-.8,.7,0),clay(sph(.55),M(0xdde2ee),.8,.7,0));[-.4,0,.4].forEach(x=>g.add(clay(sph(.12),M(0x7ac0e6),x,.8,.5)))},
+ school:g=>{g.add(clay(RB(2.0,1.0,1.2,.18),M(0xf3d9b1),0,.58,0));g.add(clay(RB(2.1,.15,1.3,.06),M(0xb9503c),0,1.15,0));g.add(clay(RB(.6,1.2,.6,.1),M(0xf3d9b1),0,1.4,0));g.add(clay(roofG(.45,.4,.6),M(0xb9503c),0,2.0,0));g.add(clay(cyl(.17,.17,.06),M(0xffffff),0,1.5,.32)).rotation.x=Math.PI/2;g.add(clay(RB(.4,.55,.12,.05),M(0xd9a93e),0,.4,.62))},
+ library:g=>{g.add(clay(RB(1.7,1.0,1.2,.15),M(0xf1e6d6),0,.58,0));g.add(clay(roofG(1.0,.45,1.25),M(0x9a7a6a),0,1.1,0));[-.55,0,.55].forEach(x=>g.add(clay(cyl(.08,.08,.9),M(0xffffff),x,.5,.75)))},
+ gym:g=>{const c=clay(cyl(.7,.7,1.7),M(0xa8c0dd),0,.25,0);c.rotation.z=Math.PI/2;c.scale.set(1,1,1);g.add(c);g.add(clay(RB(1.7,.3,1.4,.08),M(0xd9e2ee),0,.15,0));g.add(clay(RB(.5,.55,.1,.05),M(0xe86a5a),0,.45,.7))},
+ bus:g=>{g.add(clay(RB(1.8,.8,.9,.2),M(0xf5c542),0,.6,0));for(let i=0;i<4;i++)g.add(clay(RB(.3,.28,.05,.04),GL(),-.65+i*.43,.8,.46));[-.55,.55].forEach(x=>[-.4,.4].forEach(z=>g.add(clay(cyl(.17,.17,.12),M(0x4a3a34),x,.2,z*1.0)).rotation.x=Math.PI/2))}
+};
+function sign(text){const c=document.createElement('canvas');c.width=512;c.height=160;const x=c.getContext('2d');
+x.fillStyle='#8a5a3c';x.beginPath();x.roundRect(0,0,512,160,34);x.fill();x.fillStyle='#fff6e3';x.beginPath();x.roundRect(12,12,488,136,26);x.fill();
+x.fillStyle='#4a3426';x.font='bold 64px "Noto Sans CJK TC","Noto Sans TC",sans-serif';x.textAlign='center';x.textBaseline='middle';const t=text.length>6?text.slice(0,6)+'…':text;x.fillText(t,256,84);
+const tex=new THREE.CanvasTexture(c);tex.anisotropy=8;const g=new THREE.Group();
+g.add(clay(new THREE.PlaneGeometry(1.0,.31),new THREE.MeshBasicMaterial({map:tex}),0,.62,0));
+[-.38,.38].forEach(px=>g.add(clay(cyl(.03,.03,.5,8),M(0x8a6048),px,.25,-.02)));return g}
+function building(kind,lock,signText){const g=new THREE.Group();B[kind](g);
+if(lock)g.traverse(o=>{if(o.isMesh&&o.material&&o.material.color&&!o.material.transparent){o.material=o.material.clone();o.material.color.lerp(new THREE.Color(0xd8cfc0),.62)}});
+if(signText){const s=sign(signText);s.position.set(0,0,1.2);s.scale.setScalar(1.3);g.add(s)}return g}
+const tree=(x,z,s=1,c1=0x9fbf6a,c2=0x86ad57)=>{const g=new THREE.Group();g.add(clay(cyl(.08,.11,.5,10),M(0x8a6048),0,.3,0));g.add(clay(sph(.42),M(c1,{roughness:.8}),0,.85,0));g.add(clay(sph(.3),M(c2,{roughness:.8}),0,1.3,0));g.position.set(x,0,z);g.scale.setScalar(s);return g};
+const pine=(x,z,s=1)=>{const g=new THREE.Group();g.add(clay(cyl(.07,.1,.4,8),M(0x6a4a38),0,.2,0));[[.55,.7,0.5],[.4,.65,1.0],[.26,.55,1.45]].forEach(([r,h,y])=>g.add(clay(cyl(.02,r,h,12),M(0x4f8a5a),0,y,0)));g.position.set(x,0,z);g.scale.setScalar(s);return g};
+const dec={
+ farm:(g)=>{const o=[];for(let i=0;i<7;i++){const a=-.2+i*.28;const f=clay(RB(.5,.07,.06,.02),M(0xe9d9bf),Math.sin(a+2.4)*2.9,.28,Math.cos(a+2.4)*3.5);f.rotation.y=-(a+2.4);g.add(f)}
+  const hay=clay(cyl(.28,.28,.4),M(0xe6c66a),-2.9,.25,2.2);hay.rotation.z=Math.PI/2;g.add(hay);
+  [[2.7,2.6],[-2.4,-2.6]].forEach(([x,z],i)=>{const c=new THREE.Group();c.add(clay(RB(.5,.3,.28,.1),M(i?0xfff6e3:0xffffff),0,.28,0));c.add(clay(sph(.15),M(0xffffff),.3,.36,0));c.add(clay(sph(.09),M(0x7a5238),-.05,.32,.14));c.position.set(x,0,z);c.rotation.y=i?2:-.6;g.add(c)});
+  [[3.0,-1.2],[-3.1,.6]].forEach(([x,z])=>g.add(tree(x,z,.6)));
+  const sh=clay(sph(.2),M(0xfff6e3,{roughness:1}),-1.3,.22,3.4);sh.scale.set(1.2,.9,1);g.add(sh)},
+ spa:(g)=>{const f=new THREE.Group();f.add(clay(cyl(.5,.55,.25,28),M(0xe6dccb),0,.14,0));f.add(clay(cyl(.4,.4,.06,28),M(0xbfe3ee,{roughness:.1}),0,.27,0));f.add(clay(cyl(.06,.06,.5),M(0xe6dccb),0,.45,0));f.add(clay(sph(.14),M(0xbfe3ee,{roughness:.1}),0,.78,0));f.position.set(0,0,.2);g.add(f);
+  [[-2.9,.2],[2.9,-.4],[-1.4,3.4],[1.5,3.5]].forEach(([x,z],i)=>{for(let k=0;k<5;k++){g.add(clay(sph(.11),M([0xff9fb5,0xffd36b,0xffffff,0xc9a8ff,0xff9fb5][k]),x+Math.cos(k*1.3)*.3,.14,z+Math.sin(k*1.3)*.3))}});
+  [[-3.0,-1.6],[3.0,1.6]].forEach(([x,z])=>g.add(tree(x,z,.6,0xf2b6c4,0xe9a0b0)));
+  [[-.4,-3.4],[.4,-3.4]].forEach(([x,z])=>g.add(clay(cyl(.06,.06,1.0),M(0xfff6e3),x,.5,z)));g.add(clay(new THREE.TorusGeometry(.4,.06,10,20,Math.PI),M(0xf2b6c4),0,1.0,-3.4))},
+ town:(g)=>{[[-2.6,2.9],[2.7,2.8],[-3.0,-.9]].forEach(([x,z])=>{g.add(clay(cyl(.04,.05,1.1,8),M(0x4a4a50),x,.55,z));g.add(clay(sph(.12),M(0xffe08a,{emissive:0xffc040,emissiveIntensity:.5}),x,1.15,z))});
+  g.add(clay(RB(.7,.08,.25,.03),M(0x8a6048),1.2,.25,3.6));g.add(clay(RB(.12,.25,.12,.02),M(0x6a4a38),.95,.12,3.6),clay(RB(.12,.25,.12,.02),M(0x6a4a38),1.45,.12,3.6));
+  g.add(clay(RB(.3,.45,.25,.06),M(0x5f87b0),3.0,.25,-1.6));g.add(tree(-3.1,1.4,.55),tree(3.1,.8,.55));
+  g.add(clay(cyl(.9,.9,.04,32),M(0xe6dccb),0,.04,.2))},
+ harbor:(g)=>{const boat=new THREE.Group();boat.add(clay(RB(.9,.25,.4,.1),M(0xe86a5a),0,.2,0));boat.add(clay(cyl(.02,.02,.8),M(0x8a6048),0,.65,0));boat.add(clay(roofG(.3,.55,.02),M(0xffffff),.02,.4,0)).rotation.y=0;boat.position.set(2.9,0,2.4);boat.rotation.y=.8;g.add(boat);
+  [[-2.8,2.6,0xe86a5a],[-2.4,2.9,0xffffff],[3.1,-1.6,0xe86a5a]].forEach(([x,z,c])=>g.add(clay(sph(.16),M(c),x,.2,z)));
+  [[2.5,-2.6],[2.8,-2.1],[-3.0,-1.2]].forEach(([x,z])=>g.add(clay(RB(.34,.34,.34,.05),M(0xc9a27a),x,.2,z)));
+  for(let i=0;i<5;i++)g.add(clay(RB(.5,.05,.2,.02),M(0xc9a27a),-1.6+i*.55,.06,3.6))},
+ forest:(g)=>{[[-3.0,1.9],[3.1,2.2],[-2.6,-2.4],[2.8,-2.7],[0,-3.7],[-3.2,-.4]].forEach(([x,z],i)=>g.add(pine(x,z,.75+i%2*.15)));
+  const f=new THREE.Group();[0,2.1,4.2].forEach(a=>{const l=clay(cyl(.05,.05,.5,8),M(0x8a6048),0,.1,0);l.rotation.z=1.3;l.rotation.y=a;f.add(l)});f.add(clay(cyl(.02,.14,.4,8),M(0xff9a3a,{emissive:0xff8a20,emissiveIntensity:.6}),0,.3,0));f.position.set(1.5,0,3.3);g.add(f);
+  [[-1.6,3.5],[-1.4,3.7],[2.9,.3]].forEach(([x,z])=>{g.add(clay(cyl(.04,.05,.2,8),M(0xfff6e3),x,.1,z));g.add(clay(new THREE.SphereGeometry(.14,16,8,0,Math.PI*2,0,Math.PI/2),M(0xe86a5a),x,.2,z))})},
+ candy:(g)=>{[[-3.0,1.8],[3.0,2.0],[-2.6,-2.4],[2.9,-2.2],[0,-3.6]].forEach(([x,z],i)=>{g.add(clay(cyl(.04,.04,.9,8),M(0xfff6e3),x,.45,z));g.add(clay(sph(.32),M([0xff9fb5,0xa8e0d0,0xffd36b,0xc9a8ff,0xff9fb5][i]),x,1.1,z))});
+  [[-1.5,3.4],[1.4,3.6],[3.1,.2],[-3.2,-.6]].forEach(([x,z],i)=>g.add(clay(sph(.2),M([0xff9fb5,0xffd36b,0xa8e0d0,0xc9a8ff][i]),x,.2,z)));
+  [[-2.2,3.0],[2.3,-3.0]].forEach(([x,z])=>{g.add(clay(cyl(.05,.05,.7,8),M(0xffffff),x,.35,z));g.add(clay(new THREE.TorusGeometry(.14,.05,8,12,Math.PI),M(0xe84a5a),x-.14,.7,z))})},
+ space:(g)=>{[[-2.6,-2.6,.5],[2.8,-2.2,.4],[-3.0,2.0,.45],[2.9,2.9,.5]].forEach(([x,z,r])=>{g.add(clay(cyl(r,r,.05,24),M(0x9fa6c4),x,.04,z));g.add(clay(cyl(r*.7,r*.7,.06,24),M(0xaeb5d0),x,.06,z))});
+  [[-1.4,3.6],[1.6,3.4],[0,-3.7]].forEach(([x,z])=>{g.add(clay(cyl(.03,.03,.7,8),M(0xaab2c8),x,.35,z));g.add(clay(sph(.1),M(0xffe08a,{emissive:0xffc040,emissiveIntensity:.6}),x,.78,z))});
+  const rv=new THREE.Group();rv.add(clay(RB(.5,.2,.35,.08),M(0xe6e9f2),0,.28,0));[[-.18,.16],[.18,.16],[-.18,-.16],[.18,-.16]].forEach(([x,z])=>rv.add(clay(cyl(.09,.09,.08),M(0x4a4a60),x,.1,z)).rotation.x=Math.PI/2);rv.position.set(2.0,0,3.4);rv.rotation.y=-.5;g.add(rv)},
+ school:(g)=>{g.add(clay(cyl(.03,.03,1.8,8),M(0xcfd6e8),-3.0,.9,2.6));const fl=clay(RB(.5,.3,.02,.01),M(0xe86a5a),-2.75,1.6,2.6);g.add(fl);
+  g.add(clay(cyl(.04,.04,.9,8),M(0x6a6a70),3.0,.45,-1.8));g.add(clay(new THREE.TorusGeometry(.2,.03,8,16),M(0xe86a5a),3.0,.95,-1.6));
+  [[-1.4,3.6],[1.6,3.6]].forEach(([x,z])=>g.add(clay(RB(.6,.08,.22,.03),M(0x8a6048),x,.25,z)));
+  [[-3.1,-1.5],[3.1,1.6],[-2.8,-2.5]].forEach(([x,z])=>g.add(tree(x,z,.6)))}
+};
+function themeIsland(key,{slots,names=[],locks=[],signs=true,scale=1,decor=true}){
+ const T=THEMES[key];const g=new THREE.Group();
+ const prof=[[0,.32],[3.7,.32],[4.1,.28],[4.35,.1],[4.4,-.1],[4.25,-.4],[3.9,-.9],[3.2,-1.6],[2.3,-2.4],[1.4,-3.2],[.6,-3.8],[0,-4.0]].map(p=>new THREE.Vector2(p[0],p[1]));
+ const sm=new THREE.SplineCurve(prof.slice(2)).getPoints(40);
+ const top=clay(new THREE.LatheGeometry([prof[0],prof[1],...sm],64),M(T.soil,{roughness:.85}));top.scale.set(.82,1,1.12);g.add(top);
+ const gg=new THREE.LatheGeometry([new THREE.Vector2(0,.4),new THREE.Vector2(3.6,.4),new THREE.Vector2(4.05,.34),new THREE.Vector2(4.3,.16),new THREE.Vector2(4.34,.02),new THREE.Vector2(4.2,0),new THREE.Vector2(0,0)],64);
+ const gr=clay(gg,M(T.ground,{roughness:.8}));gr.scale.set(.82,1,1.12);gr.position.y=.01;g.add(gr);
+ const bl=[];
+ slots.forEach(([x,z],i)=>{const b=building(T.kinds[i%T.kinds.length],!!locks[i],signs?names[i]:null);b.position.set(x,.02,z);b.rotation.y=Math.atan2(x,z)*.7;b.scale.setScalar(.85);b.userData.bidx=i;
+  if(i>=T.kinds.length&&!locks[i])b.traverse(o=>{if(o.isMesh&&o.material&&o.material.color&&!o.material.transparent){o.material=o.material.clone();o.material.color.offsetHSL(.05,0,0)}});
+  g.add(b);bl.push(b)});
+ g.userData.bl=bl;
+ if(decor)dec[key](g);
+ g.scale.setScalar(scale);return g}
 
+return {THEMES, themeIsland, building};
+}
 /* ---- 3D 小島(Three.js,從 CDN 載入;失敗就自動改用簡易版) ---- */
 let __vgLib = null;
 function vgLoad3d(){
   if(__vgLib) return Promise.resolve(__vgLib);
   const load = Promise.all([import('three'), import('three/addons/geometries/RoundedBoxGeometry.js')]).then(([T, R])=>{
     __vgLib = {THREE:T, RoundedBoxGeometry:R.RoundedBoxGeometry};
+    __vgLib.kit = vgThemeKit(T, R.RoundedBoxGeometry);
     return __vgLib;
   });
   const timeout = new Promise((_,rej)=>setTimeout(()=>rej(new Error('載入逾時')), 15000));
   return Promise.race([load, timeout]);
 }
 
-function vgBuildScene(lib, stage, hs){
-  const THREE = lib.THREE, RoundedBoxGeometry = lib.RoundedBoxGeometry;
-  const P = {grass:0xd6e3a8, soil:0x93684a, soil2:0x7a533a, wall:0xfff6e3, locked:0xe6dccb, lockRoof:0xc8b9a2, door:0xd9a93e, tree:[0x9fbf6a,0x86ad57], path:0xf0dfba, star:0xeeaf1f, light:0xfff1d6};
-  const N = hs.length;
+/* 一座島上的建築位置(島的區域橢圓環繞,依序繞一圈) */
+function vgSlots(n){
+  if(n<=1) return [[0,.4]];
+  if(n===2) return [[-1.8,-.4],[1.8,1.0]];
+  const out = [], rx = 2.25, rz = 2.9, a0 = -Math.PI/2 - .9;
+  for(let i=0;i<n;i++){ const a = a0 + i*(2*Math.PI/n); out.push([Math.cos(a)*rx, Math.sin(a)*rz]); }
+  return out;
+}
+function vgArchPos(n){
+  if(n<=1) return [[0,0]];
+  if(n===2) return [[-5.8,0],[5.8,0]];
+  const R = 5.2 + .45*(n-3), out = [];
+  for(let i=0;i<n;i++){ const a = -Math.PI/2 - .9 + i*(2*Math.PI/n); out.push([Math.cos(a)*R*1.15, Math.sin(a)*R*.85]); }
+  return out;
+}
+
+function vgBuildScene(lib, stage, ctx){
+  const THREE = lib.THREE, RoundedBoxGeometry = lib.RoundedBoxGeometry, kit = lib.kit;
+  const mode = ctx.mode, IS = ctx.islands;
+  const P = {star:0xeeaf1f, light:0xfff1d6};
   const canvas = document.createElement('canvas');
   stage.insertBefore(canvas, stage.firstChild);
   const r = new THREE.WebGLRenderer({canvas, antialias:true, alpha:true});
   if(!r.getContext()) throw new Error('no webgl');
   const small = (stage.clientWidth||400) < 560;
-  r.setPixelRatio(Math.min(window.devicePixelRatio||1, small? 2 : 2));
+  r.setPixelRatio(Math.min(window.devicePixelRatio||1, 2));
   r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap;
   r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.25;
   const scene = new THREE.Scene();
@@ -3664,9 +3916,10 @@ function vgBuildScene(lib, stage, hs){
   const sun = new THREE.DirectionalLight(P.light, 2.0);
   sun.position.set(-6,12,8); sun.castShadow = true;
   sun.shadow.mapSize.set(small? 1024 : 2048, small? 1024 : 2048);
-  Object.assign(sun.shadow.camera, {left:-9,right:9,top:9,bottom:-9,near:1,far:40});
+  const sb = mode==='arch'? 17 : 9;
+  Object.assign(sun.shadow.camera, {left:-sb,right:sb,top:sb,bottom:-sb,near:1,far:50});
   sun.shadow.bias = -0.0004; scene.add(sun);
-  const cam = new THREE.PerspectiveCamera(22, 1, .1, 200);
+  const cam = new THREE.PerspectiveCamera(22, 1, .1, 240);
   const M = (c,o)=>new THREE.MeshStandardMaterial(Object.assign({color:c, roughness:.62, metalness:0}, o||{}));
   const clay = (g,m,x,y,z)=>{ const o = new THREE.Mesh(g,m); o.position.set(x||0,y||0,z||0); o.castShadow = o.receiveShadow = true; return o; };
 
@@ -3703,101 +3956,95 @@ function vgBuildScene(lib, stage, hs){
     g.add(clay(new RoundedBoxGeometry(.06,.14,.05,3,.02), cr, 0, 1.02, .32), clay(new RoundedBoxGeometry(.14,.06,.05,3,.02), cr, 0, 1.02, .325));
     g.scale.setScalar(size); return g;
   }
-
-  /* 島 */
-  const isl = new THREE.Group(); scene.add(isl);
-  const prof = [[0,.32],[3.7,.32],[4.1,.28],[4.35,.1],[4.4,-.1],[4.25,-.4],[3.9,-.9],[3.2,-1.6],[2.3,-2.4],[1.4,-3.2],[.6,-3.8],[0,-4.0]].map(p=>new THREE.Vector2(p[0],p[1]));
-  const sm = new THREE.SplineCurve(prof.slice(2)).getPoints(32);
-  const soil = clay(new THREE.LatheGeometry([prof[0],prof[1]].concat(sm), 56), M(P.soil, {roughness:.85}));
-  soil.scale.set(.82,1,1.12); isl.add(soil);
-  const grassG = new THREE.LatheGeometry([[0,.4],[3.6,.4],[4.05,.34],[4.3,.16],[4.34,.02],[4.2,0],[0,0]].map(p=>new THREE.Vector2(p[0],p[1])), 56);
-  const grass = clay(grassG, M(P.grass, {roughness:.8})); grass.scale.set(.82,1,1.12); grass.position.y = .01; isl.add(grass);
-
-  /* 小屋 */
-  const scaleH = Math.max(.62, Math.min(.82, .92-.035*N));
-  const pos = hs.map((_,i)=>[ (i%2? 1.55 : -1.55) * (N>5? .92:1), N===1? 0 : -3.0 + i*(5.6/(N-1)) ]);
-  const houses = [];
-  hs.forEach((h,i)=>{
-    const g = new THREE.Group();
-    const lock = h.locked, done = h.done;
-    const rc = lock? P.lockRoof : VG_ROOFS[i % VG_ROOFS.length];
-    g.add(clay(new RoundedBoxGeometry(1.5,1.05,1.3,5,.22), M(lock? P.locked : P.wall, {roughness:.7}), 0, .62, 0));
-    const sh = new THREE.Shape(); sh.moveTo(-1.05,0); sh.lineTo(1.05,0); sh.lineTo(0,.85); sh.closePath();
-    const eg = new THREE.ExtrudeGeometry(sh, {depth:1.25, bevelEnabled:true, bevelThickness:.14, bevelSize:.14, bevelSegments:6}); eg.translate(0,0,-.625);
-    g.add(clay(eg, M(rc, {roughness:.55}), 0, 1.16, 0));
-    g.add(clay(new RoundedBoxGeometry(.38,.55,.14,3,.06), M(lock? 0xcfc9dc : P.door, {roughness:.5}), 0, .4, .69));
-    const wm = done? M(0xfff0b0, {emissive:0xffc040, emissiveIntensity:.55, roughness:.3}) : M(0xcfe6f2, {roughness:.2});
-    g.add(clay(new RoundedBoxGeometry(.28,.28,.12,3,.06), wm, .45, .78, .69), clay(new RoundedBoxGeometry(.28,.28,.12,3,.06), wm, -.45, .78, .69));
-    g.add(clay(new RoundedBoxGeometry(.2,.5,.2,3,.06), M(rc), -.5, 2.0, -.2));
-    g.position.set(pos[i][0], .02, pos[i][1]);
-    g.rotation.y = Math.atan2(pos[i][0], pos[i][1])*.8 + [.1,-.08,.12,-.1,.08,-.12,.1,-.06][i%8];
-    g.userData.hidx = i;
-    isl.add(g);
-    houses.push({g, base:scaleH, cur:scaleH});
-  });
-  /* 路 */
-  if(N>1){
-    const curve = new THREE.CatmullRomCurve3(pos.map(p=>new THREE.Vector3(p[0]*.8+.3, .04, p[1]+.9)));
-    curve.getPoints(Math.max(14, N*7)).forEach((p,k)=>{ if(k%2) return; const d = clay(new THREE.CylinderGeometry(.17,.19,.06,12), M(P.path,{roughness:.8}), p.x, .05, p.z); d.castShadow = false; isl.add(d); });
+  function shadowBlob(){
+    const cc = document.createElement('canvas'); cc.width = cc.height = 128; const cx = cc.getContext('2d');
+    const gg = cx.createRadialGradient(64,64,4,64,64,62); gg.addColorStop(0,'rgba(90,60,40,.22)'); gg.addColorStop(1,'rgba(90,60,40,0)'); cx.fillStyle = gg; cx.fillRect(0,0,128,128);
+    const b = new THREE.Mesh(new THREE.PlaneGeometry(9,9), new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(cc), transparent:true, depthWrite:false}));
+    b.rotation.x = -Math.PI/2; b.position.y = -5.4; return b;
   }
-  /* 樹與花 */
-  const far = (x,z,d)=>pos.every(p=>Math.hypot(p[0]-x, p[1]-z) > d);
-  const tree = (x,z,s)=>{ if(!far(x,z,1.5)) return; const g = new THREE.Group();
-    g.add(clay(new THREE.CylinderGeometry(.08,.11,.5,8), M(0x8a6048), 0, .3, 0));
-    g.add(clay(new THREE.SphereGeometry(.42,18,12), M(P.tree[0],{roughness:.8}), 0, .85, 0));
-    g.add(clay(new THREE.SphereGeometry(.3,18,12), M(P.tree[1],{roughness:.8}), 0, 1.3, 0));
-    g.position.set(x,0,z); g.scale.setScalar(s); isl.add(g); };
-  [[-3.0,-.4,.7],[2.8,-2.3,.7],[-.2,-3.9,.6],[3.0,1.6,.7],[-3.0,3.0,.6],[.9,3.9,.6],[-1.4,-3.7,.55],[2.9,-0.2,.6],[-3.1,1.4,.6],[2.0,3.2,.55]].forEach(a=>tree(a[0],a[1],a[2]));
-  [[-1.0,-1.0,0xff9fb5],[1.2,-1.6,0xffd36b],[0.9,.6,0xffffff],[-1.2,3.2,0xff9fb5],[2.5,2.6,0xffd36b],[-.6,2.9,0xffd36b]].forEach(a=>{ if(!far(a[0],a[1],.9)) return; const f = clay(new THREE.SphereGeometry(.09,10,8), M(a[2]), a[0], .12, a[1]); isl.add(f); });
-  /* 雲 */
+  const glow = (g, x, z)=>{ const b = clay(new THREE.SphereGeometry(.17,14,10), M(0xffd76b,{emissive:0xffc040,emissiveIntensity:.3,roughness:.3}), x, .14, z); b.scale.set(1,.5,1); g.add(b); };
+
+  const root = new THREE.Group(); scene.add(root);
   const clouds = [];
-  [[-4.2,2.5,-3.5,.7],[4.4,2.0,1.2,.55]].forEach(a=>{
-    const g = new THREE.Group(); const m = M(0xffffff,{roughness:1});
+  const addCloud = (x,y,z,s)=>{ const g = new THREE.Group(); const m = M(0xffffff,{roughness:1});
     [[0,0,0,.7],[.7,-.1,0,.55],[-.7,-.1,.1,.5],[.25,.3,0,.5]].forEach(b=>g.add(clay(new THREE.SphereGeometry(b[3],16,12), m, b[0], b[1], b[2])));
-    g.position.set(a[0],a[1],a[2]); g.scale.setScalar(a[3]); scene.add(g); clouds.push({g, x0:a[0], ph:Math.random()*6});
-  });
-  /* 地面陰影 */
-  const cc = document.createElement('canvas'); cc.width = cc.height = 128; const cx = cc.getContext('2d');
-  const gg = cx.createRadialGradient(64,64,4,64,64,62); gg.addColorStop(0,'rgba(90,60,40,.22)'); gg.addColorStop(1,'rgba(90,60,40,0)'); cx.fillStyle = gg; cx.fillRect(0,0,128,128);
-  const blob = new THREE.Mesh(new THREE.PlaneGeometry(9,9), new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(cc), transparent:true, depthWrite:false}));
-  blob.rotation.x = -Math.PI/2; blob.position.y = -5.4; scene.add(blob);
-  /* 莘寶站在目前小屋旁 */
-  const ms = makeStar(.8); ms.rotation.order = 'YXZ'; isl.add(ms);
-  let curIdx = hs.findIndex(h=>h.current); if(curIdx<0) curIdx = hs.length-1;
-  const cphi = Math.atan2(pos[curIdx][0], pos[curIdx][1]);
-  const mx = pos[curIdx][0] + Math.sin(cphi)*1.5 + Math.cos(cphi)*.95, mz = pos[curIdx][1] + Math.cos(cphi)*1.5 - Math.sin(cphi)*.95;
-  const msBase = .95;
-  ms.position.set(mx, msBase, mz);
+    g.position.set(x,y,z); g.scale.setScalar(s); scene.add(g); clouds.push({g, x0:x, ph:Math.random()*6}); };
 
-  /* 標籤 */
+  /* 場景內容 */
+  const targets = [];     // 可點選的物件群組
+  const tagInfo = [];     // 標籤
+  const bobs = [];
+  let ms = null, msBase = .95, msHost = null;
   const lab = document.getElementById('vgLabels');
-  const tags = hs.map((h,i)=>{
-    const d = document.createElement('div'); d.className = 'vg-tag'; d.onclick = ()=>vgSelect(i); lab.appendChild(d); return d;
-  });
-  function paintTags(){
-    hs.forEach((h,i)=>{
-      const sel = i===STATE.vgSel, d = tags[i];
-      d.className = 'vg-tag'+(h.locked? ' lock':'')+(sel? ' cur':'');
-      d.innerHTML = sel? (vgNum(i)+' '+escapeHtml(h.house.name)+'<small>'+(h.done? '已通關 ✓' : h.locked? '未解鎖' : '進行中 '+h.doneCount+'/'+h.stages.length)+'</small>') : ((h.done? '✓ ' : h.locked? '🔒 ' : '')+vgNum(i));
+  let yawFor = ()=>0, selIdx = STATE.vgSel;
+
+  if(mode==='island'){
+    const I = IS[ctx.isl], n = I.buildings.length, slots = vgSlots(n);
+    const g = kit.themeIsland(I.island.theme, {slots, names:I.buildings.map(b=>b.course.title||''), locks:I.buildings.map(b=>b.locked && !b.done), signs:true});
+    g.add(shadowBlob()); root.add(g); bobs.push({g, ph:0});
+    const bl = g.userData.bl;
+    bl.forEach((b,i)=>{ b.userData.base = b.scale.x; targets.push(b); if(I.buildings[i].done) glow(g, slots[i][0]+.95, slots[i][1]+.5); });
+    let curIdx = I.buildings.findIndex(b=>b.current); if(curIdx<0) curIdx = n-1;
+    ms = makeStar(.7); ms.rotation.order = 'YXZ'; g.add(ms); msHost = g;
+    const p = slots[curIdx], phi = Math.atan2(p[0], p[1]);
+    ms.position.set(p[0] + Math.sin(phi)*1.55 + Math.cos(phi)*1.05, msBase, p[1] + Math.cos(phi)*1.55 - Math.sin(phi)*1.05);
+    yawFor = (i)=> -Math.atan2(slots[i][0], slots[i][1]);
+    addCloud(-4.4,2.6,-3.5,.7); addCloud(4.6,2.1,1.2,.55);
+    I.buildings.forEach((b,i)=>{
+      const d = document.createElement('div'); d.className = 'vg-tag'; d.onclick = ()=>vgSelect(i); lab.appendChild(d);
+      tagInfo.push({d, obj:bl[i], rise:2.3, paint:(sel)=>{
+        d.className = 'vg-tag'+(b.locked&&!b.done? ' lock':'')+(sel? ' cur':'');
+        const t = b.course.title||''; const tt = t.length>8? t.slice(0,8)+'…' : t;
+        d.innerHTML = sel? (vgNum(i)+' '+escapeHtml(tt)+'<small>'+(b.done? '已點亮 ✓' : b.locked? '未解鎖' : '進行中 '+b.doneSteps+'/'+b.steps.length+' 關')+'</small>') : ((b.done? '✓ ' : b.locked? '🔒 ' : '')+vgNum(i));
+      }});
     });
+  } else {
+    const n = IS.length, ap = vgArchPos(n), sc = n===1? .95 : .7;
+    IS.forEach((I,k)=>{
+      const nb = I.buildings.length, slots = vgSlots(nb);
+      const g = kit.themeIsland(I.island.theme, {slots, locks:I.buildings.map(b=>b.locked && !b.done), signs:false});
+      g.add(shadowBlob()); g.scale.setScalar(sc); g.position.set(ap[k][0], 0, ap[k][1]); g.userData.iidx = k;
+      root.add(g); targets.push(g); bobs.push({g, ph:k*1.7, y0:0});
+      I.buildings.forEach((b,i)=>{ if(b.done) glow(g, slots[i][0]+.9, slots[i][1]+.5); });
+      if(I.current || (k===n-1 && !IS.some(x=>x.current))){
+        ms = makeStar(.7/ sc*.7); ms.rotation.order = 'YXZ'; g.add(ms); msHost = g; msBase = 1.0;
+        ms.position.set(1.3, msBase, 3.7);
+      }
+      const th = vgThemeInfo(I.island.theme);
+      const d = document.createElement('div'); d.className = 'vg-tag'; d.onclick = ()=>vgEnter(k); lab.appendChild(d);
+      tagInfo.push({d, obj:g, rise:3.0, paint:()=>{
+        d.className = 'vg-tag vg-isl'+(I.locked? ' lock':'')+(I.current? ' cur':'');
+        d.innerHTML = '<b>'+th.icon+' '+escapeHtml(I.island.name)+'</b><small>'+(I.done? '已點亮 ✓ 全部完成' : I.locked? '🔒 未解鎖 · '+I.total+' 棟' : '進行中 '+I.doneCount+'/'+I.total+' 棟')+'</small>';
+      }});
+    });
+    addCloud(-1,3.8,-6.5,.8); addCloud(9,3.4,3,.55);
   }
+  const paintTags = ()=>tagInfo.forEach((t,i)=>t.paint(mode==='island' && i===STATE.vgSel));
   paintTags();
 
   /* 相機、尺寸 */
   function fit(){
     const w = stage.clientWidth||360, h = stage.clientHeight||430;
     r.setSize(w, h, false); cam.aspect = w/h;
-    const d = Math.max((cam.aspect<1.25?26.5:21.5)/cam.aspect, 24.5) * (N>6? 1.06 : 1);
-    cam.position.set(0, d*.54, d*.84); cam.lookAt(0,-1.0,0); cam.updateProjectionMatrix();
+    if(mode==='island'){
+      const N = IS[ctx.isl].buildings.length;
+      const d = Math.max((cam.aspect<1.25?26.5:21.5)/cam.aspect, 27) * (N>6? 1.05 : 1);
+      cam.position.set(0, d*.54, d*.84); cam.lookAt(0,-.4,0);
+    } else {
+      const n = IS.length; const ex = n===1? 5 : (n===2? 9.3 : (5.2+.45*(n-3))*1.15+3.6);
+      if(cam.aspect<1.25){ const d = ex*4.9/Math.max(cam.aspect,.55)*.62 + 8; cam.position.set(0, d*.7, d*.72); }
+      else { const d = Math.max(ex*5.05/cam.aspect, ex*3.5); cam.position.set(0, d*.56, d*.83); }
+      cam.lookAt(0,-.4,.3);
+    }
+    cam.updateProjectionMatrix();
   }
   fit();
   const ro = (typeof ResizeObserver!=='undefined')? new ResizeObserver(fit) : null; if(ro) ro.observe(stage);
 
   /* 旋轉與點選 */
-  let rotY = 0, vel = 0, target = null, dragging = false, lx = 0, sx = 0, sy = 0, st = 0, moved = 0;
-  function yawFor(i){ return -Math.atan2(pos[i][0], pos[i][1]); }
-  function select(i){ target = yawFor(i); paintTags(); }
-  function onDown(e){ dragging = true; target = null; lx = sx = e.clientX; sy = e.clientY; st = Date.now(); moved = 0; vel = 0; try{ canvas.setPointerCapture(e.pointerId); }catch(_){} }
+  let rotY = 0, vel = 0, target = null, dragging = false, lx = 0, st = 0, moved = 0;
+  function select(i){ selIdx = i; if(mode==='island') target = yawFor(i); paintTags(); }
+  function onDown(e){ dragging = true; target = null; lx = e.clientX; st = Date.now(); moved = 0; vel = 0; try{ canvas.setPointerCapture(e.pointerId); }catch(_){} }
   function onMove(e){ if(!dragging) return; const dx = e.clientX - lx; lx = e.clientX; moved += Math.abs(dx); rotY += dx*0.011; vel = dx*0.011; }
   const ray = new THREE.Raycaster(), v2 = new THREE.Vector2();
   function onUp(e){
@@ -3806,13 +4053,17 @@ function vgBuildScene(lib, stage, hs){
       const rc = canvas.getBoundingClientRect();
       v2.set(((e.clientX-rc.left)/rc.width)*2-1, -((e.clientY-rc.top)/rc.height)*2+1);
       ray.setFromCamera(v2, cam);
-      const hit = ray.intersectObjects(houses.map(h=>h.g), true)[0];
-      if(hit){ let o = hit.object; while(o && o.userData.hidx===undefined) o = o.parent; if(o) vgSelect(o.userData.hidx); }
+      const hit = ray.intersectObjects(targets, true)[0];
+      if(hit){
+        let o = hit.object;
+        if(mode==='island'){ while(o && o.userData.bidx===undefined) o = o.parent; if(o) vgSelect(o.userData.bidx); }
+        else { while(o && o.userData.iidx===undefined) o = o.parent; if(o) vgEnter(o.userData.iidx); }
+      }
     }
   }
   canvas.addEventListener('pointerdown', onDown); canvas.addEventListener('pointermove', onMove);
   canvas.addEventListener('pointerup', onUp); canvas.addEventListener('pointercancel', onUp);
-  if(STATE.vgSel!=null && pos[STATE.vgSel]) { rotY = yawFor(STATE.vgSel); }
+  if(mode==='island' && STATE.vgSel!=null) rotY = yawFor(STATE.vgSel);
 
   /* 動畫 */
   let raf = 0, last = 0, dead = false;
@@ -3828,18 +4079,18 @@ function vgBuildScene(lib, stage, hs){
       if(target!==null){ let df = target - rotY; df = Math.atan2(Math.sin(df), Math.cos(df)); rotY += df*0.1; if(Math.abs(df)<.002) target = null; }
       else { rotY += vel; vel *= 0.93; }
     }
-    isl.rotation.y = rotY;
-    isl.position.y = reduce? 0 : Math.sin(sec*1.1)*.07;
-    ms.position.y = msBase + (reduce? 0 : Math.sin(sec*2.2)*.06);
-    ms.rotation.set(-.5, -rotY-.25, 0);
-    houses.forEach((h,i)=>{ const tg = h.base*(i===STATE.vgSel? 1.14:1); h.cur += (tg-h.cur)*.15; h.g.scale.setScalar(h.cur); });
+    root.rotation.y = rotY;
+    bobs.forEach(b=>{ b.g.position.y = reduce? 0 : Math.sin(sec*1.1+b.ph)*.07; });
+    if(ms){ ms.position.y = msBase + (reduce? 0 : Math.sin(sec*2.2)*.06); ms.rotation.set(-.5, -rotY-.25, 0); }
+    if(mode==='island') targets.forEach((b,i)=>{ const tg = b.userData.base*(i===STATE.vgSel? 1.14:1); const c = b.scale.x + (tg-b.scale.x)*.15; b.scale.setScalar(c); });
     clouds.forEach(c=>{ c.g.position.x = c.x0 + (reduce? 0 : Math.sin(sec*.2+c.ph)*.6); });
-    isl.updateMatrixWorld(true);
+    root.updateMatrixWorld(true);
     const w = stage.clientWidth, hh = stage.clientHeight;
-    houses.forEach((h,i)=>{
-      h.g.getWorldPosition(tmp); const front = tmp.z; tmp.y += 2.1*h.cur/scaleH*.9; tmp.project(cam);
-      const d = tags[i]; d.style.left = ((tmp.x*.5+.5)*w)+'px'; d.style.top = ((-tmp.y*.5+.5)*hh - (i===STATE.vgSel? 44 : 24))+'px';
-      d.style.opacity = front < -2.2? '.45' : '1'; d.style.zIndex = String(Math.round(front*10)+100);
+    tagInfo.forEach((ti,i)=>{
+      ti.obj.getWorldPosition(tmp); const front = tmp.z; tmp.y += ti.rise; tmp.project(cam);
+      const d = ti.d, sel = (mode==='island' && i===STATE.vgSel);
+      d.style.left = ((tmp.x*.5+.5)*w)+'px'; d.style.top = ((-tmp.y*.5+.5)*hh - (sel? 44 : 26))+'px';
+      d.style.opacity = front < -3? '.45' : '1'; d.style.zIndex = String(Math.round(front*10)+100);
     });
     r.render(scene, cam);
   }
@@ -3857,8 +4108,7 @@ function vgBuildScene(lib, stage, hs){
   }
   return {destroy, select};
 }
-
-/* ---- 管理員:學習村設定 ---- */
+/* ---- 管理員:學習村設定(島嶼與建築) ---- */
 function vgMarkDirty(){
   STATE.vgDirty = true;
   const t = document.getElementById('vgDirtyTag'); if(t) t.style.display = '';
@@ -3874,115 +4124,124 @@ function vgCourseLabel(c){
 }
 function vgCfg(){ if(!STATE.village) STATE.village = villageDefault(); return STATE.village; }
 function vgSetCfg(k, v){ vgCfg()[k] = v; vgMarkDirty(); }
-function vgSetHouse(i, k, v){ const h = vgCfg().houses[i]; if(!h) return; h[k] = v; vgMarkDirty(); }
-function vgAddHouse(){
+function vgSetIsland(i, k, v){ const h = vgCfg().islands[i]; if(!h) return; h[k] = v; vgMarkDirty(); }
+function vgSetTheme(i, v){ vgSetIsland(i,'theme',v); const th = vgThemeInfo(v); const isl = vgCfg().islands[i]; if(isl && !isl.badgeIcon) isl.badgeIcon = th.icon; vgRerender(); }
+function vgAddIsland(){
   const c = vgCfg();
-  if(c.houses.length >= 8){ alert('最多 8 座小屋(再多,手機上的小島會太擠)。'); return; }
-  c.houses.push({id:'h'+uid(), name:'新小屋', welcome:'', badgeIcon:'🏅', badgeName:'', stages:[]});
+  if(c.islands.length >= 8){ alert('最多 8 座島(再多,手機上的群島會太擠)。'); return; }
+  const th = VG_THEMES[c.islands.length % VG_THEMES.length];
+  c.islands.push({id:'i'+uid(), name:'新的島', theme:th.key, welcome:'', badgeIcon:th.icon, badgeName:'', buildings:[]});
   vgMarkDirty(); vgRerender();
 }
-function vgDelHouse(i){
-  const c = vgCfg(); const h = c.houses[i]; if(!h) return;
-  if(!confirm('確定刪除小屋「'+h.name+'」嗎?\n(只是從學習村拿掉,裡面的課程本身不會被刪除)')) return;
-  c.houses.splice(i,1); vgMarkDirty(); vgRerender();
+function vgDelIsland(i){
+  const c = vgCfg(); const h = c.islands[i]; if(!h) return;
+  if(!confirm('確定刪除「'+h.name+'」嗎?\n(只是從學習村拿掉,裡面的課程本身不會被刪除)')) return;
+  c.islands.splice(i,1); vgMarkDirty(); vgRerender();
 }
-function vgMoveHouse(i, d){
-  const a = vgCfg().houses, j = i+d; if(j<0 || j>=a.length) return;
+function vgMoveIsland(i, d){
+  const a = vgCfg().islands, j = i+d; if(j<0 || j>=a.length) return;
   const t = a[i]; a[i] = a[j]; a[j] = t; vgMarkDirty(); vgRerender();
 }
-function vgAddStage(i){
+function vgAddBuilding(i){
   const sel = document.getElementById('vgAdd_'+i); if(!sel || !sel.value) return;
-  const h = vgCfg().houses[i]; if(!h) return;
-  if(!h.stages) h.stages = [];
-  if(!h.stages.includes(sel.value)) h.stages.push(sel.value);
+  const h = vgCfg().islands[i]; if(!h) return;
+  if(!h.buildings) h.buildings = [];
+  if(h.buildings.length >= 8){ alert('一座島最多 8 棟建築。'); return; }
+  if(!h.buildings.includes(sel.value)) h.buildings.push(sel.value);
   vgMarkDirty(); vgRerender();
 }
-function vgDelStage(i, k){ const h = vgCfg().houses[i]; if(!h) return; h.stages.splice(k,1); vgMarkDirty(); vgRerender(); }
-function vgMoveStage(i, k, d){
-  const a = (vgCfg().houses[i]||{}).stages||[], j = k+d; if(j<0 || j>=a.length) return;
+function vgDelBuilding(i, k){ const h = vgCfg().islands[i]; if(!h) return; h.buildings.splice(k,1); vgMarkDirty(); vgRerender(); }
+function vgMoveBuilding(i, k, d){
+  const a = (vgCfg().islands[i]||{}).buildings||[], j = k+d; if(j<0 || j>=a.length) return;
   const t = a[k]; a[k] = a[j]; a[j] = t; vgMarkDirty(); vgRerender();
 }
-const VG_ICONS = ['🩺','💉','✨','🧴','📷','📋','🏅','⭐','🌟','💎','🎓','🧑‍⚕️'];
 function vgSample(){
   const c = vgCfg();
-  if(c.houses.length && !confirm('目前已經有設定了,建立範例會「取代」現有的小屋。\n\n確定要用範例重新建立嗎?')) return;
+  if(c.islands.length && !confirm('目前已經有設定了,建立範例會「取代」現有的島嶼。\n\n確定要用範例重新建立嗎?')) return;
   const list = STATE.courses.filter(x=>courseTab(x)==='course' && !x.referenceOnly);
   if(!list.length){ alert('目前還沒有任何課程,無法建立範例。請先到「課程與影片」新增課程。'); return; }
   const sorted = groupSortCourses(list, 'course');
   const groups = []; const idx = {};
   sorted.forEach(x=>{ const k = courseCategory(x); if(!(k in idx)){ idx[k] = groups.length; groups.push({cat:k, ids:[]}); } groups[idx[k]].ids.push(x.id); });
-  const icons = {'手術':'🩺','美療':'✨','護理':'💉','拍照教學':'📷','行政':'📋'};
-  c.houses = groups.slice(0,8).map((g,gi)=>({id:'h'+uid(), name:(g.cat==='其他'? '其他' : g.cat)+'小屋', welcome:'', badgeIcon:icons[g.cat]||VG_ICONS[gi%VG_ICONS.length], badgeName:(g.cat==='其他'? '' : g.cat+'小達人'), stages:g.ids.slice(0,8)}));
+  const pref = {'美療':'spa','微整':'town','手術':'harbor','護理':'forest','行政':'school','拍照教學':'candy'};
+  const used = new Set(); const rest = VG_THEMES.map(t=>t.key);
+  c.islands = groups.slice(0,8).map((g,gi)=>{
+    let key = pref[g.cat]; if(!key || used.has(key)) key = rest.find(k=>!used.has(k)) || VG_THEMES[gi%VG_THEMES.length].key;
+    used.add(key); const th = vgThemeInfo(key);
+    return {id:'i'+uid(), name:(g.cat==='其他'? '其他' : g.cat)+'島', theme:key, welcome:'', badgeIcon:th.icon, badgeName:(g.cat==='其他'? '' : g.cat+'達人'), buildings:g.ids.slice(0,8)};
+  });
   c.enabled = true; vgMarkDirty(); vgRerender();
-  if(groups.length>8) alert('課程分類超過 8 類,範例只先建立前 8 座小屋。');
+  const over = groups.filter(g=>g.ids.length>8).length;
+  if(groups.length>8) alert('課程分類超過 8 類,範例只先建立前 8 座島。');
+  else if(over) alert('有 '+over+' 個分類的課程超過 8 堂,範例每座島先放前 8 堂。可以自己再調整。');
 }
 async function vgSaveCfg(btn){
   const c = vgCfg();
   const problems = [];
-  c.houses.forEach((h,i)=>{ if(!(h.name||'').trim()) problems.push('第 '+(i+1)+' 座小屋還沒有名稱'); if(!(h.stages||[]).length) problems.push('「'+(h.name||'第 '+(i+1)+' 座')+'」還沒有放任何關卡'); });
-  if(problems.length && !confirm('有幾個地方還沒完成:\n・'+problems.join('\n・')+'\n\n沒有關卡的小屋不會出現在同仁的小島上。\n仍要儲存嗎?')) return;
+  c.islands.forEach((h,i)=>{ if(!(h.name||'').trim()) problems.push('第 '+(i+1)+' 座島還沒有名稱'); if(!(h.buildings||[]).length) problems.push('「'+(h.name||'第 '+(i+1)+' 座')+'」還沒有放任何建築(課程)'); });
+  if(problems.length && !confirm('有幾個地方還沒完成:\n・'+problems.join('\n・')+'\n\n沒有建築的島不會出現在同仁的群島上。\n仍要儲存嗎?')) return;
   await villageSave();
-  STATE.vgDirty = false; STATE.vgSel = null;
+  STATE.vgDirty = false; STATE.vgSel = null; STATE.vgIsl = null;
   const t = document.getElementById('vgDirtyTag'); if(t) t.style.display = 'none';
   updateNavVisibility();
   alert('✅ 已儲存。\n\n(測試版:設定只存在你這台電腦的這個瀏覽器,同仁的手機看不到。正式版才會寫進雲端讓大家都看得到。)');
   vgRerender();
 }
-function vgPreview(){ STATE.vgSel = null; goView('village'); }
+function vgPreview(){ STATE.vgSel = null; STATE.vgIsl = null; goView('village'); }
 
 function renderVillageAdmin(){
   const c = vgCfg();
-  const used = new Set(); c.houses.forEach(h=>(h.stages||[]).forEach(id=>used.add(id)));
+  const used = new Set(); c.islands.forEach(h=>(h.buildings||[]).forEach(id=>used.add(id)));
   const sortedAll = groupSortCourses(STATE.courses.filter(x=>courseTab(x)==='course'), 'course');
-  const housesHtml = c.houses.map((h,i)=>{
-    const opts = sortedAll.filter(x=>!(h.stages||[]).includes(x.id)).map(x=>`<option value="${x.id}">${escapeHtml(vgCourseLabel(x))}${used.has(x.id)? '(已用於其他小屋)' : ''}</option>`).join('');
-    const stages = (h.stages||[]).map((id,k)=>{
+  const islHtml = c.islands.map((h,i)=>{
+    const th = vgThemeInfo(h.theme);
+    const opts = sortedAll.filter(x=>!(h.buildings||[]).includes(x.id)).map(x=>`<option value="${x.id}">${escapeHtml(vgCourseLabel(x))}${used.has(x.id)? '(已用於其他島)' : ''}</option>`).join('');
+    const bs = (h.buildings||[]).map((id,k)=>{
       const x = STATE.courses.find(y=>y.id===id);
-      return `<div class="vga-stage"><b>${vgNum(i)}-${k+1}</b><span class="t">${x? escapeHtml(vgCourseLabel(x)) : '<span style="color:var(--danger);">(這堂課已被刪除)</span>'}</span>
-        <button class="icon-btn" onclick="vgMoveStage(${i},${k},-1)" ${k===0?'disabled':''}>▲</button><button class="icon-btn" onclick="vgMoveStage(${i},${k},1)" ${k===(h.stages.length-1)?'disabled':''}>▼</button><button class="icon-btn" onclick="vgDelStage(${i},${k})">移除</button></div>`;
+      return `<div class="vga-stage"><b>${vgNum(k)}</b><span class="t">${x? escapeHtml(vgCourseLabel(x)) : '<span style="color:var(--danger);">(這堂課已被刪除)</span>'}</span>
+        <button class="icon-btn" onclick="vgMoveBuilding(${i},${k},-1)" ${k===0?'disabled':''}>▲</button><button class="icon-btn" onclick="vgMoveBuilding(${i},${k},1)" ${k===(h.buildings.length-1)?'disabled':''}>▼</button><button class="icon-btn" onclick="vgDelBuilding(${i},${k})">移除</button></div>`;
     }).join('');
     return `<div class="vga-house">
-      <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;"><h4 style="margin:0;flex:1;">🏠 小屋 ${i+1} · ${escapeHtml(h.name||'')}</h4>
-        <button class="icon-btn" onclick="vgMoveHouse(${i},-1)" ${i===0?'disabled':''}>▲</button><button class="icon-btn" onclick="vgMoveHouse(${i},1)" ${i===c.houses.length-1?'disabled':''}>▼</button><button class="icon-btn" style="color:var(--danger);" onclick="vgDelHouse(${i})">刪除小屋</button></div>
+      <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;"><h4 style="margin:0;flex:1;">${th.icon} 島嶼 ${i+1} · ${escapeHtml(h.name||'')}</h4>
+        <button class="icon-btn" onclick="vgMoveIsland(${i},-1)" ${i===0?'disabled':''}>▲</button><button class="icon-btn" onclick="vgMoveIsland(${i},1)" ${i===c.islands.length-1?'disabled':''}>▼</button><button class="icon-btn" style="color:var(--danger);" onclick="vgDelIsland(${i})">刪除島嶼</button></div>
       <div class="vga-grid">
-        <div><label>小屋名稱</label><input type="text" value="${escapeHtml(h.name||'')}" onchange="vgSetHouse(${i},'name',this.value.trim())"></div>
-        <div><label>徽章圖示</label><input type="text" list="vgIcons" value="${escapeHtml(h.badgeIcon||'')}" onchange="vgSetHouse(${i},'badgeIcon',this.value.trim())"></div>
-        <div><label>徽章名稱(點亮小屋後獲得,可留空)</label><input type="text" value="${escapeHtml(h.badgeName||'')}" placeholder="例如:手術守門人" onchange="vgSetHouse(${i},'badgeName',this.value.trim())"></div>
+        <div><label>島嶼名稱</label><input type="text" value="${escapeHtml(h.name||'')}" onchange="vgSetIsland(${i},'name',this.value.trim())"></div>
+        <div><label>島嶼主題(建築和裝飾會跟著主題)</label><select onchange="vgSetTheme(${i},this.value)">${VG_THEMES.map(t=>`<option value="${t.key}" ${t.key===h.theme?'selected':''}>${t.icon} ${t.name}</option>`).join('')}</select></div>
+        <div><label>徽章名稱(全部點亮後獲得,可留空)</label><input type="text" value="${escapeHtml(h.badgeName||'')}" placeholder="例如:美療達人" onchange="vgSetIsland(${i},'badgeName',this.value.trim())"></div>
       </div>
-      <div style="margin-top:8px;"><label class="muted">莘寶的歡迎詞(同仁點進這座小屋時看到;留空就用預設的鼓勵話)</label><textarea rows="2" style="width:100%;box-sizing:border-box;" onchange="vgSetHouse(${i},'welcome',this.value)">${escapeHtml(h.welcome||'')}</textarea></div>
-      <div style="margin-top:10px;font-size:13px;font-weight:700;">關卡(依序,直接使用「課程與影片」裡現有的課程)</div>
-      ${stages || '<div class="muted" style="margin-top:6px;">還沒有關卡,從下面選一堂課加進來。</div>'}
-      <div style="display:flex;gap:8px;margin-top:8px;"><select id="vgAdd_${i}" style="flex:1;min-width:0;"><option value="">+ 選一堂課加入這座小屋…</option>${opts}</select><button class="btn accent small" onclick="vgAddStage(${i})">加入</button></div>
+      <div style="margin-top:8px;"><label class="muted">莘寶的歡迎詞(同仁進到這座島時看到;留空就用預設的鼓勵話)</label><textarea rows="2" style="width:100%;box-sizing:border-box;" onchange="vgSetIsland(${i},'welcome',this.value)">${escapeHtml(h.welcome||'')}</textarea></div>
+      <div style="margin-top:10px;font-size:13px;font-weight:700;">建築(一堂課一棟,依序;直接使用「課程與影片」裡現有的課程,最多 8 棟)</div>
+      ${bs || '<div class="muted" style="margin-top:6px;">還沒有建築,從下面選一堂課加進來。</div>'}
+      <div style="display:flex;gap:8px;margin-top:8px;"><select id="vgAdd_${i}" style="flex:1;min-width:0;"><option value="">+ 選一堂課加入這座島…</option>${opts}</select><button class="btn accent small" onclick="vgAddBuilding(${i})">加入</button></div>
     </div>`;
   }).join('');
   /* 進度總覽(管理員才看得到詳細名單) */
   const team = vgTeam();
-  const progRows = c.houses.map(h=>{
+  const progRows = c.islands.map(h=>{
     const t = team[h.id]; if(!t) return `<div class="vg-hr" style="cursor:default;"><b>${escapeHtml(h.name)}</b><span>沒有對象</span></div>`;
-    return `<div style="padding:8px 0;border-bottom:1px solid var(--border);"><div style="display:flex;justify-content:space-between;font-size:13px;"><b>${escapeHtml(h.name)}</b><span>${t.done}/${t.total} 人完成</span></div>${t.pending.length? `<div class="muted" style="margin-top:3px;">還沒完成:${t.pending.map(escapeHtml).join('、')}</div>` : ''}</div>`;
+    return `<div style="padding:8px 0;border-bottom:1px solid var(--border);"><div style="display:flex;justify-content:space-between;font-size:13px;"><b>${escapeHtml(h.name)}</b><span>${t.done}/${t.total} 人點亮</span></div>${t.pending.length? `<div class="muted" style="margin-top:3px;">還沒完成:${t.pending.map(escapeHtml).join('、')}</div>` : ''}</div>`;
   }).join('');
   return `
   <div class="topbar"><h1>🏡 學習村設定</h1>
     <div style="display:flex;gap:8px;align-items:center;"><span id="vgDirtyTag" class="pill warn" style="display:${STATE.vgDirty?'':'none'};">尚未儲存</span>
       <button class="btn ghost" onclick="vgPreview()">👀 預覽學習村</button><button class="btn accent" onclick="vgSaveCfg(this)">儲存設定</button></div></div>
-  <datalist id="vgIcons">${VG_ICONS.map(i=>`<option value="${i}">`).join('')}</datalist>
-  <div class="card" style="background:#fff8e6;border-color:#ecd9a8;margin-bottom:14px;"><div style="font-size:13px;line-height:1.7;">🧪 <b>測試版</b>:這一頁的設定只存在「你這台電腦的這個瀏覽器」,同仁的手機看不到,也不會動到任何正式資料。確認好用之後,正式版才會把設定寫進雲端。</div></div>
+  <div class="card" style="background:#fff8e6;border-color:#ecd9a8;margin-bottom:14px;"><div style="font-size:13px;line-height:1.7;">🧪 <b>測試版</b>:這一頁的設定只存在「你這台電腦的這個瀏覽器」,同仁的手機看不到,也不會動到任何正式資料。進到「學習村」後,打開畫面上的「🧪 測試模式」,就能一直點「模擬完成」直接過關,不用真的看影片或做測驗。</div></div>
   <div class="card">
     <div class="section-title" style="margin-top:0;">基本設定</div>
     <div class="vga-grid">
       <div><label>學習村名稱</label><input type="text" value="${escapeHtml(c.name||'')}" onchange="vgSetCfg('name',this.value.trim())"></div>
-      <div><label>解鎖方式</label><select onchange="vgSetCfg('unlock',this.value)"><option value="sequential" ${c.unlock!=='open'?'selected':''}>一座一座依序解鎖</option><option value="open" ${c.unlock==='open'?'selected':''}>全部一開始都能進</option></select></div>
+      <div><label>解鎖方式</label><select onchange="vgSetCfg('unlock',this.value)"><option value="sequential" ${c.unlock!=='open'?'selected':''}>島內、島與島之間都依序解鎖</option><option value="open" ${c.unlock==='open'?'selected':''}>全部一開始都能進</option></select></div>
       <div><label>結業證書名稱</label><input type="text" value="${escapeHtml(c.certTitle||'')}" onchange="vgSetCfg('certTitle',this.value.trim())"></div>
     </div>
     <label style="display:flex;gap:8px;align-items:center;margin-top:12px;font-size:14px;cursor:pointer;"><input type="checkbox" ${c.enabled?'checked':''} onchange="vgSetCfg('enabled',this.checked);updateNavVisibility();"> 開放學習村(取消勾選,同仁就看不到「學習村」分頁)</label>
-    <div class="muted" style="margin-top:8px;">每通過一個關卡 +${VG_XP_STAGE} XP,點亮一座小屋再 +${VG_XP_HOUSE} XP。等級依總 XP 的比例升級,全部點亮就能領結業證書。「通過」的定義完全沿用現有規則(看完影片,或通過測驗)。</div>
+    <div class="muted" style="margin-top:8px;">每點亮一棟建築 +${VG_XP_STAGE} XP,點亮整座島再 +${VG_XP_HOUSE} XP。每棟建築的關卡依序是 📄 上課資料 → 🎬 影片 → 📝 測驗(沒有的項目自動略過)。「點亮」沿用現有的完成規則:有測驗的課要通過測驗,沒測驗的課看完影片。</div>
   </div>
   <div class="card" style="margin-top:14px;">
-    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;"><div class="section-title" style="margin:0;flex:1;">小屋與關卡</div>
-      <button class="btn ghost small" onclick="vgSample()">✨ 一鍵建立範例(依課程分類)</button><button class="btn accent small" onclick="vgAddHouse()">+ 新增小屋</button></div>
-    ${housesHtml || '<div class="empty">還沒有小屋。可以按「一鍵建立範例」,系統會依你現有課程的分類(手術、美療、護理…)自動建好,再自己調整。</div>'}
+    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;"><div class="section-title" style="margin:0;flex:1;">島嶼與建築</div>
+      <button class="btn ghost small" onclick="vgSample()">✨ 一鍵建立範例(每個課程分類一座島,每堂課一棟)</button><button class="btn accent small" onclick="vgAddIsland()">+ 新增島嶼</button></div>
+    ${islHtml || '<div class="empty">還沒有島嶼。可以按「一鍵建立範例」,系統會依你現有課程的分類(手術、美療、護理…)自動建好,再自己調整主題與順序。</div>'}
   </div>
-  ${c.houses.length? `<div class="card" style="margin-top:14px;"><div class="section-title" style="margin-top:0;">學習村進度(只有管理員看得到完整名單)</div>${progRows}</div>` : ''}`;
+  ${c.islands.length? `<div class="card" style="margin-top:14px;"><div class="section-title" style="margin-top:0;">學習村進度(只有管理員看得到完整名單)</div>${progRows}</div>` : ''}`;
 }
 
 function afterRender(){

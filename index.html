@@ -301,7 +301,7 @@ function storageSet(key, value){
 
 /* Shared backend: Google Apps Script + Google Sheet */
 // Shown on the login screen and in the sidebar, so it is easy to tell which build is actually live.
-const APP_VERSION = '2026.12.22-L2 學習村';
+const APP_VERSION = '2026.12.23-L3 學習村';
 const API_URL = 'https://script.google.com/macros/s/AKfycbzECIWlnmrXBzrZUNwLVyxF7geQMGJK-QddoeWCzd5WtEDMdixD3sKhKKKYT2owa5LJcQ/exec';
 let __jsonpCounter = 0;
 function jsonpRequest(params, ms){
@@ -3429,6 +3429,7 @@ function villageLoad(raw){
   }
   if(!Array.isArray(out.islands)) out.islands = [];
   delete out.houses;
+  if(!out.grants || typeof out.grants!=='object' || Array.isArray(out.grants)) out.grants = {};
   /* 一座島最多 6 棟:超過的自動拆成「島 1、2…」 */
   const fixed = [];
   out.islands.forEach(isl=>{
@@ -3445,10 +3446,16 @@ async function villageSave(){
   storageSet(VG_STORE_KEY, STATE.village);
 }
 function vgHasIslands(){ return !!(STATE.village && STATE.village.islands && STATE.village.islands.length); }
+/* ---- 個人展示權限:管理員可針對某位同仁、某座島,單獨開啟功能(存在 lms-village.grants,不改學習紀錄) ---- */
+function vgGrantOf(uid, islId){ const g = STATE.village && STATE.village.grants && STATE.village.grants[uid]; return (g && g.islands && g.islands[islId]) || null; }
+function vgHasGrant(uid){
+  const g = STATE.village && STATE.village.grants && STATE.village.grants[uid]; if(!g || !g.islands) return false;
+  return Object.keys(g.islands).some(k=>{ const x = g.islands[k]; return x && (x.b||x.i||x.w||x.t||(x.d||[]).some(Boolean)); });
+}
 function vgVisibleForMe(){
   if(!vgHasIslands()) return false;
   const u = currentUser(); if(!u) return false;
-  if(!isAdmin() && !vgPublic()) return false;      /* 還沒到開放日:一般同仁完全看不到 */
+  if(!isAdmin() && !vgPublic() && !(STATE.village.enabled && vgHasGrant(u.id))) return false;      /* 還沒到開放日:一般同仁完全看不到 */
   return vgIslands(u).length>0;
 }
 /* ---- 個人紀錄(衣櫃、PDF 已開啟、已播過的過島動畫):正式版存雲端 ---- */
@@ -3506,7 +3513,7 @@ const VG_WD = {
  color:[{k:'default',n:'原味',c:'#eeaf1f',t:0},{k:'pink',n:'粉紅',c:'#f2a8b8',t:1},{k:'blue',n:'天藍',c:'#8fd0e8',t:2},{k:'green',n:'青蘋果',c:'#b8e08a',t:3},{k:'purple',n:'紫色',c:'#c9a8ff',t:'all'}],
  acc:[{k:'medal',n:'獎章',t:1},{k:'bowtie',n:'領結',t:2},{k:'bag',n:'背包',t:3},{k:'cape',n:'披風',t:'all'}],
  mascot:[{k:'star',n:'莘寶',i:'⭐',t:0},{k:'moon',n:'小月亮',i:'🌙',t:3},{k:'cloud',n:'小雲朵',i:'☁️',t:4},{k:'bear',n:'小熊',i:'🐻',t:'all'}]};
-function vgLitIslands(){ const u = currentUser(); if(!u) return {lit:0,n:0}; const is = vgIslands(u); if(vgDemo().unlock) return {lit:is.length, n:is.length}; return {lit:is.filter(i=>i.done).length, n:is.length}; }
+function vgLitIslands(){ const u = currentUser(); if(!u) return {lit:0,n:0}; const is = vgIslands(u); if(vgDemo().unlock) return {lit:is.length, n:is.length}; return {lit:is.filter(i=>(i.done&&!i.fakeDone)||i.wdGrant).length, n:is.length}; }
 function vgWdOk(it, st){ const need = it.t==='all'? st.n : Math.min(it.t, st.n); return st.lit >= need; }
 function vgWdNeedText(it, st){ if(it.t==='all') return '全部通關'; return '通關 '+Math.min(it.t, Math.max(1,st.n))+' 座島'; }
 function vgWardrobe(){
@@ -3584,7 +3591,7 @@ function vgOpenDecor(){
     return `<div class="vgd-row"><div class="vgd-t">${th.icon} ${escapeHtml(i.island.name)}</div><div class="vgd-g">${cells}</div></div>`;
   }).join('');
   const el = document.createElement('div'); el.id = 'vgWd';
-  el.innerHTML = `<div class="vgw"><div class="vgw-h"><b>🎁 我的裝飾收集 ${cnt.got} / ${cnt.total}</b><button onclick="document.getElementById('vgWd').remove()">關閉</button></div><div class="vgw-note" style="margin:0 0 8px">點亮建築拿基本款,測驗 90 分以上拿金色稀有款;拿到的裝飾會出現在那座島上。</div><div class="vgd">${rows}</div></div>`;
+  el.innerHTML = `<div class="vgw"><div class="vgw-h"><b>🎁 我的裝飾收集 ${cnt.got} / ${cnt.total}</b><button onclick="document.getElementById('vgWd').remove()">關閉</button></div><div class="vgw-note" style="margin:0 0 8px">點亮建築拿基本款,測驗 90 分以上拿金色稀有款;拿到的裝飾會出現在那座島上,點一下島上的裝飾還會有小動作。</div><div class="vgd">${rows}</div></div>`;
   document.body.appendChild(el);
 }
 
@@ -3670,13 +3677,14 @@ function vgIslands0(u, all){
   (cfg.islands||[]).forEach((isl, ii)=>{
     const courses = (isl.buildings||[]).map(id=>STATE.courses.find(c=>c.id===id)).filter(c=>c && mine.has(c.id));
     if(!courses.length) return;
-    const islandLocked = seq && !prevIslandDone;
+    const gr = vgGrantOf(u.id, isl.id) || {};
+    const islandLocked = seq && !prevIslandDone && !gr.t && !gr.b;
     const bs = [];
     courses.forEach((c,k)=>{
       const defs = vgStepsDef(c, u);
       const dm = vgDemo().mode;
-      const flags = defs.map(d=> dm==='all'? true : dm==='none'? false : (vgRealFlag(u,c,d.key,defs) || vgFlag(u.id,c.id,d.key) || (d.key==='doc' && vgFlag(u.id,c.id,'doc'))));
-      const realDone = dm==='all'? true : dm==='none'? false : isCourseComplete(u.id, c.id);
+      const flags = defs.map(d=> gr.b? true : dm==='all'? true : dm==='none'? false : (vgRealFlag(u,c,d.key,defs) || vgFlag(u.id,c.id,d.key) || (d.key==='doc' && vgFlag(u.id,c.id,'doc'))));
+      const realDone = gr.b? true : dm==='all'? true : dm==='none'? false : isCourseComplete(u.id, c.id);
       const done = realDone || flags.every(Boolean);
       const prereq = isCourseLocked(u.id, c);
       const prevDone = k===0 || bs[k-1].done;
@@ -3690,7 +3698,7 @@ function vgIslands0(u, all){
       });
       const pp = userProgress(u.id)[c.id] || {};
       const hasQuiz = defs.some(d=>d.key==='quiz');
-      const score = dm==='all'? (hasQuiz? 100 : null) : dm==='none'? null : ((pp.quizPassed && typeof pp.quizScore==='number')? pp.quizScore : (vgFlag(u.id,c.id,'quiz')? 100 : null));
+      const score = (gr.b||dm==='all')? (hasQuiz? 100 : null) : dm==='none'? null : ((pp.quizPassed && typeof pp.quizScore==='number')? pp.quizScore : (vgFlag(u.id,c.id,'quiz')? 100 : null));
       bs.push({idx:k, course:c, steps, done, locked, prereq, hasQuiz, score, doneSteps:steps.filter(s=>s.done).length,
         lockReason: islandLocked? '先點亮上一座島' : prereq? '先完成前置課程' : (k>0? '先點亮「'+courses[k-1].title+'」' : '')});
     });
@@ -3699,7 +3707,10 @@ function vgIslands0(u, all){
     const lit = o.doneCount, qn = bs.filter(b=>b.hasQuiz).length, s90 = bs.filter(b=>b.score!==null && b.score>=90).length;
     o.decoFlags = [lit>=Math.min(2,bs.length), done, qn>0 && s90>=1, qn>0 && s90>=Math.max(1,Math.min(3,qn))];
     if(vgDemo().unlock) o.decoFlags = [true,true,true,true];
-    o.interOk = done || vgDemo().unlock;
+    else if(gr.b) o.decoFlags = [0,1,2,3].map(k=>!!(gr.d&&gr.d[k]));      /* 管理員只是「點亮建築」給他看:裝飾要另外勾才會有 */
+    else if(gr.d) o.decoFlags = o.decoFlags.map((f,k)=> f || !!gr.d[k]);
+    o.interOk = vgDemo().unlock || (gr.b? !!gr.i : (done || !!gr.i));
+    o.wdGrant = !!gr.w; o.fakeDone = !!gr.b;
     o.state = done? 'done' : islandLocked? 'locked' : 'open';
     if(!done && !islandLocked && !curTaken){ o.current = true; curTaken = true; }
     const curB = bs.find(b=>!b.done && !b.locked);
@@ -4393,6 +4404,27 @@ function mkInter(key,g,R,spot,hY){
     fx.forEach((e,i)=>{const q=k*1.4-i*.2;if(q<0||q>1){e.visible=false;return}e.visible=true;e.position.set((i-1)*.4,1.2+q*1.8,0);e.material.opacity=1-q*q})});
   return {g:ig,obj,act:()=>{if(!st.on)st.go=true},isInter:true};
 }
+/* ---------- 4 個裝飾:點一下各有小動作 ---------- */
+const DEC_ACTT={farm:['wiggle','run','grow','hop'],harbor:['wiggle','hop','run','grow'],spa:['grow','hop','grow','hop'],town:['wiggle','hop','grow','hop'],forest:['grow','run','spin','grow'],candy:['spin','hop','spin','hop'],space:['spin','hop','spin','hop'],school:['run','wiggle','hop','wiggle']};
+const DEC_FX={farm:['🌾','🐾','💨','🥚'],school:['🚲','✏️','🎈','🚩']};
+function decoAct(dg,aw,type,ch){
+  const fx=[ch,'✨','⭐'].map(c=>{const e=emoSprite(c);e.visible=false;dg.add(e);return e});
+  const st={on:false,go:false,t0:0};
+  const reset=()=>{aw.position.set(0,0,0);aw.rotation.set(0,0,0);aw.scale.setScalar(1);fx.forEach(e=>e.visible=false)};
+  anims.push(t=>{
+    if(st.go){st.go=false;st.on=true;st.t0=t}
+    if(!st.on)return;
+    const dur=type==='run'?3.2:1.5,k=(t-st.t0)/dur;
+    if(k>=1){st.on=false;reset();return}
+    if(type==='hop'){aw.position.y=Math.abs(Math.sin(k*Math.PI*3))*.5}
+    else if(type==='spin'){aw.rotation.y=k*Math.PI*4;aw.position.y=Math.sin(k*Math.PI)*.25}
+    else if(type==='wiggle'){aw.rotation.z=Math.sin(k*Math.PI*8)*.2*(1-k);aw.position.y=Math.abs(Math.sin(k*Math.PI*4))*.12}
+    else if(type==='grow'){aw.scale.setScalar(1+.3*Math.sin(k*Math.PI));aw.rotation.y=Math.sin(k*Math.PI*2)*.3}
+    else if(type==='run'){const a=k*Math.PI*2,r=.9;aw.position.set(r*(Math.cos(a)-1),0,r*Math.sin(a));aw.rotation.y=-a}
+    fx.forEach((e,i)=>{const q=k*1.4-i*.2;if(q<0||q>1){e.visible=false;return}e.visible=true;e.position.set((i-1)*.4,1.4+q*1.6,0);e.material.opacity=1-q*q});
+  });
+  return ()=>{if(!st.on)st.go=true};
+}
 /* ---------- 建立一座島 ---------- */
 const RR={1:2.0,2:2.8,3:3.5,4:3.9,5:4.2,6:4.5};
 const LAY={1:[[0,.3]],2:[[-1.0,.5],[1.2,-.4]],3:[[-1.7,.9],[.5,-1.4],[1.9,.8]],4:[[-2.1,.4],[-.2,-1.9],[1.9,-.6],[.4,1.5]],5:[[-2.3,.7],[-1.0,-1.9],[1.3,-1.8],[2.4,.2],[.2,1.7]],6:[[-2.6,.5],[-1.5,-1.9],[.6,-2.3],[2.2,-1.2],[2.4,1.0],[-.3,1.6]]};
@@ -4443,7 +4475,7 @@ function island(key,o){
     const dg=new THREE.Group();let d=fn();
     let [x,z]=OUT(k);const sp=DEC_POS[key]&&DEC_POS[key][k];let ground=true;
     if(sp){const a=A0+(k+.5)*Math.PI/3;const rr=Math.abs(sp[1]);const r2=rr>4.5?rr-4.5+R:Math.min(rr,R-.5);ground=rr<=4.5;x=Math.cos(a)*r2;z=Math.sin(a)*r2}
-    d.position.set(0,0,0);dg.add(d);dg.position.set(x,.2+(ground?hY(x,z):0),z);if(k>=2)sparkleDec(dg,0,0);dg.visible=false;g.add(dg);return dg});
+    d.position.set(0,0,0);const aw=new THREE.Group();aw.add(d);dg.add(aw);dg.userData.act=decoAct(dg,aw,(DEC_ACTT[key]||DEC_ACTT.farm)[k]||'hop',((DEC_FX[key]||[])[k])||(DEC_INFO[key]||DEC_INFO.farm)[k][0]);dg.position.set(x,.2+(ground?hY(x,z):0),z);if(k>=2)sparkleDec(dg,0,0);dg.visible=false;g.add(dg);return dg});
   /* 互動 */
   const spot=free(avoid.concat([OUT(0),OUT(1),OUT(2),OUT(3)]),R*.6);
   const inter=mkInter(key,g,R,spot,hY);inter.g.visible=false;g.add(inter.g);
@@ -4631,6 +4663,10 @@ function vgBuildScene(lib, stage, ctx){
         const ih = ray.intersectObject(islands[0].inter.g, true).find(h=>!(h.object.isSprite));
         if(ih){ islands[0].inter.act(); return; }
       }
+      if(mode==='island'){
+        for(const dg of (islands[0].decos||[])){ if(!dg.visible || !dg.userData.act) continue;
+          const dh = ray.intersectObject(dg, true).find(h=>!(h.object.isSprite)); if(dh){ dg.userData.act(); return; } }
+      }
       const hit = ray.intersectObjects(targets, true)[0];
       if(hit){
         let o = hit.object;
@@ -4703,7 +4739,7 @@ function vgBuildScene(lib, stage, ctx){
     try{ r.dispose(); r.forceContextLoss(); }catch(_){}
     if(canvas.parentNode) canvas.parentNode.removeChild(canvas);
   }
-  return {destroy, select, act:()=>{ if(islands[0] && islands[0].inter) islands[0].inter.act(); }};
+  return {destroy, select, act:()=>{ if(islands[0] && islands[0].inter) islands[0].inter.act(); }, deco:(k)=>{ const d = islands[0] && islands[0].decos && islands[0].decos[k]; if(d && d.userData.act) d.userData.act(); }};
 }
 /* ---- 管理員:學習村設定(島嶼與建築) ---- */
 function vgMarkDirty(){
@@ -4814,6 +4850,82 @@ function vgOpenNow(){ const c = vgCfg(); c.enabled = true; c.launchAt = vgTodayT
 function vgCloseAll(){ const c = vgCfg(); c.enabled = false; vgMarkDirty(); vgRerender(); }
 function vgPreview(){ STATE.vgSel = null; STATE.vgIsl = null; goView('village'); }
 
+
+/* ---- 個人展示權限:每位同仁各自一張「島 × 功能」勾選表 ---- */
+function vgGrants(){ const c = vgCfg(); if(!c.grants || typeof c.grants!=='object') c.grants = {}; return c.grants; }
+function vgGrantIsl(uid, islId, mk){
+  const g = vgGrants(); if(!g[uid]){ if(!mk) return null; g[uid] = {islands:{}}; }
+  if(!g[uid].islands) g[uid].islands = {};
+  if(!g[uid].islands[islId]){ if(!mk) return null; g[uid].islands[islId] = {b:0,d:[0,0,0,0],i:0,w:0,t:0}; }
+  const x = g[uid].islands[islId]; if(!Array.isArray(x.d)) x.d = [0,0,0,0]; return x;
+}
+function vgGrantCount(uid){
+  const g = vgGrants()[uid]; if(!g || !g.islands) return 0; let n = 0;
+  Object.keys(g.islands).forEach(k=>{ const x = g.islands[k]||{}; n += (x.b?1:0)+(x.i?1:0)+(x.w?1:0)+(x.t?1:0)+(x.d||[]).filter(Boolean).length; });
+  return n;
+}
+function vgGrantFull(uid){ return vgGrantCount(uid) >= (vgCfg().islands||[]).length*8 && (vgCfg().islands||[]).length>0; }
+function vgGrantSet(uid, islId, key, val, idx){
+  const x = vgGrantIsl(uid, islId, true); if(key==='d') x.d[idx] = val?1:0; else x[key] = val?1:0;
+  vgMarkDirty(); vgRerender();
+}
+function vgGrantRow(uid, islId, on){ const x = vgGrantIsl(uid, islId, true); x.b = x.i = x.w = x.t = on?1:0; x.d = [on?1:0,on?1:0,on?1:0,on?1:0]; vgMarkDirty(); vgRerender(); }
+function vgGrantAll(uid, on){ (vgCfg().islands||[]).forEach(h=>{ const x = vgGrantIsl(uid, h.id, true); x.b = x.i = x.w = x.t = on?1:0; x.d = [on?1:0,on?1:0,on?1:0,on?1:0]; }); vgMarkDirty(); vgRerender(); }
+function vgGrantPick(uid){ STATE.vgGrantSel = uid; vgRerender(); }
+function vgGrantAdd(uid){ if(!uid) return; vgGrantIsl(uid, '__', true); delete vgGrants()[uid].islands['__']; STATE.vgGrantSel = uid; vgMarkDirty(); vgRerender(); }
+function vgGrantRemove(uid){
+  const s = STATE.staff.find(x=>x.id===uid);
+  if(!confirm('確定收回「'+(s? s.name : '')+'」的展示權限嗎?\n(收回後他看到的就是自己的真實進度,學習紀錄不受影響)')) return;
+  delete vgGrants()[uid]; if(STATE.vgGrantSel===uid) STATE.vgGrantSel = null; vgMarkDirty(); vgRerender();
+}
+function vgGrantCopy(from, to){
+  if(!to) return; const s = STATE.staff.find(x=>x.id===to);
+  if(!confirm('把這位的設定複製給「'+(s? s.name : '')+'」嗎?(會取代他原本的設定)')) return;
+  const src = vgGrants()[from]; vgGrants()[to] = JSON.parse(JSON.stringify(src||{islands:{}}));
+  STATE.vgGrantSel = to; vgMarkDirty(); vgRerender();
+}
+function vgGrantCardHtml(c){
+  const g = vgGrants(); const ids = Object.keys(g).filter(id=>STATE.staff.find(s=>s.id===id));
+  const sel = (STATE.vgGrantSel && ids.includes(STATE.vgGrantSel))? STATE.vgGrantSel : (ids[0]||null);
+  const ppl = activeStaff();
+  const chips = ids.map(id=>{
+    const s = STATE.staff.find(x=>x.id===id); const on = id===sel; const n = vgGrantFull(id)? '全開' : vgGrantCount(id)+' 項';
+    return `<button type="button" class="btn ${on?'accent':'ghost'} small" onclick="vgGrantPick('${id}')">${escapeHtml(s.name)} · ${n}</button>`;
+  }).join('');
+  const addOpts = ppl.filter(s=>!ids.includes(s.id)).map(s=>`<option value="${s.id}">${escapeHtml(s.name)}${s.dept? '(' + escapeHtml(staffDept(s)) + ')' : ''}</option>`).join('');
+  let table = '';
+  if(sel){
+    const s = STATE.staff.find(x=>x.id===sel);
+    const ck = (v,fn)=>`<input type="checkbox" ${v?'checked':''} onchange="${fn}">`;
+    const rows = (c.islands||[]).map(h=>{
+      const x = vgGrantIsl(sel, h.id, false) || {b:0,d:[0,0,0,0],i:0,w:0,t:0}; const d = x.d||[0,0,0,0];
+      return `<tr><td style="font-weight:700;">${vgThemeInfo(h.theme).icon} ${escapeHtml(h.name||'')}</td>
+        <td style="text-align:center;">${ck(x.b, `vgGrantSet('${sel}','${h.id}','b',this.checked)`)}</td>
+        <td style="text-align:center;white-space:nowrap;">${[0,1,2,3].map(k=>`<label title="${k<2?'基本裝飾':'金色稀有款'}" style="margin:0 3px;font-weight:400;">${ck(d[k], `vgGrantSet('${sel}','${h.id}','d',this.checked,${k})`)}${k<2?'':'★'}${k+1}</label>`).join('')}</td>
+        <td style="text-align:center;">${ck(x.i, `vgGrantSet('${sel}','${h.id}','i',this.checked)`)}</td>
+        <td style="text-align:center;">${ck(x.w, `vgGrantSet('${sel}','${h.id}','w',this.checked)`)}</td>
+        <td style="text-align:center;">${ck(x.t, `vgGrantSet('${sel}','${h.id}','t',this.checked)`)}</td>
+        <td style="text-align:center;"><button type="button" class="icon-btn" onclick="vgGrantRow('${sel}','${h.id}',true)">全開</button><button type="button" class="icon-btn" onclick="vgGrantRow('${sel}','${h.id}',false)">清</button></td></tr>`;
+    }).join('');
+    const others = ppl.filter(p=>p.id!==sel).map(p=>`<option value="${p.id}">${escapeHtml(p.name)}</option>`).join('');
+    table = `<div style="margin-top:12px;font-weight:700;">${escapeHtml(s? s.name : '')}:要開哪些功能</div>
+      <div style="overflow-x:auto;"><table class="table" style="margin-top:6px;min-width:560px;"><thead><tr><th>島</th><th>建築全部點亮</th><th>4 個裝飾(★金色稀有)</th><th>島上互動</th><th>衣櫃獎勵</th><th>可進入這座島</th><th></th></tr></thead><tbody>${rows || '<tr><td colspan="7" class="muted">還沒有島嶼</td></tr>'}</tbody></table></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px;">
+        <button type="button" class="btn ghost small" onclick="vgGrantAll('${sel}',true)">這位全開</button>
+        <button type="button" class="btn ghost small" onclick="vgGrantAll('${sel}',false)">這位清空</button>
+        <select style="min-width:150px;" onchange="vgGrantCopy('${sel}',this.value)"><option value="">複製這位的設定給…</option>${others}</select>
+        <button type="button" class="btn ghost small" style="color:var(--danger);" onclick="vgGrantRemove('${sel}')">收回他的展示權限</button>
+      </div>`;
+  }
+  return `<div class="card" style="margin-top:14px;">
+    <div class="section-title" style="margin-top:0;">🎬 展示權限(讓指定同仁自己登入就能試功能)</div>
+    <div class="muted" style="line-height:1.7;margin-bottom:8px;">每位同仁各有自己的設定。被你開了權限的人,登入後會看到你勾的功能已開好,可以自己點;開放日前他也看得到學習村。只是「展示」,不會改他的學習紀錄、成績或證書;收回後就恢復成真實進度。設定完請按右上角「儲存設定」。</div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">${chips || '<span class="muted">還沒有指定任何人</span>'}
+      <select style="min-width:170px;" onchange="vgGrantAdd(this.value)"><option value="">＋ 新增同仁…</option>${addOpts}</select></div>
+    ${table}
+  </div>`;
+}
+
 function renderVillageAdmin(){
   const c = vgCfg();
   const used = new Set(); c.islands.forEach(h=>(h.buildings||[]).forEach(id=>used.add(id)));
@@ -4851,6 +4963,7 @@ function renderVillageAdmin(){
     <div style="display:flex;gap:8px;align-items:center;"><span id="vgDirtyTag" class="pill warn" style="display:${STATE.vgDirty?'':'none'};">尚未儲存</span>
       <button class="btn ghost" onclick="vgPreview()">👀 預覽學習村</button><button class="btn accent" onclick="vgSaveCfg(this)">儲存設定</button></div></div>
   ${vgLaunchCardHtml(c)}
+  ${vgGrantCardHtml(c)}
   <div class="card">
     <div class="section-title" style="margin-top:0;">基本設定</div>
     <div class="vga-grid">

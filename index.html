@@ -244,6 +244,12 @@
 .vgd-it.lk{opacity:.5;filter:grayscale(.8)}.vgd-it small{font-size:9px;color:#8a6b3a}
 @media(max-width:480px){.vgd-g{grid-template-columns:repeat(2,1fr)}}
 
+.vg-demo{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:6px 0;padding:8px 10px;border:1px dashed #d9b45a;border-radius:12px;background:#fff6dc;font-size:13px}
+.vg-demo small{flex-basis:100%;color:#9a7a3a;font-size:11px}
+.vg-dm{border:1px solid #e0c98c;background:#fff;border-radius:999px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;color:#6b4a1f}
+.vg-dm.on{background:#e9a825;color:#fff;border-color:#e9a825}
+.vg-dl{display:flex;gap:4px;align-items:center;cursor:pointer;margin:0 4px}
+
 </style>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.188.0/examples/jsm/"}}</script>
 </head>
@@ -295,7 +301,7 @@ function storageSet(key, value){
 
 /* Shared backend: Google Apps Script + Google Sheet */
 // Shown on the login screen and in the sidebar, so it is easy to tell which build is actually live.
-const APP_VERSION = '2026.12.22-L 學習村';
+const APP_VERSION = '2026.12.22-L2 學習村';
 const API_URL = 'https://script.google.com/macros/s/AKfycbzECIWlnmrXBzrZUNwLVyxF7geQMGJK-QddoeWCzd5WtEDMdixD3sKhKKKYT2owa5LJcQ/exec';
 let __jsonpCounter = 0;
 function jsonpRequest(params, ms){
@@ -3500,7 +3506,7 @@ const VG_WD = {
  color:[{k:'default',n:'原味',c:'#eeaf1f',t:0},{k:'pink',n:'粉紅',c:'#f2a8b8',t:1},{k:'blue',n:'天藍',c:'#8fd0e8',t:2},{k:'green',n:'青蘋果',c:'#b8e08a',t:3},{k:'purple',n:'紫色',c:'#c9a8ff',t:'all'}],
  acc:[{k:'medal',n:'獎章',t:1},{k:'bowtie',n:'領結',t:2},{k:'bag',n:'背包',t:3},{k:'cape',n:'披風',t:'all'}],
  mascot:[{k:'star',n:'莘寶',i:'⭐',t:0},{k:'moon',n:'小月亮',i:'🌙',t:3},{k:'cloud',n:'小雲朵',i:'☁️',t:4},{k:'bear',n:'小熊',i:'🐻',t:'all'}]};
-function vgLitIslands(){ const u = currentUser(); if(!u) return {lit:0,n:0}; const is = vgIslands(u); return {lit:is.filter(i=>i.done).length, n:is.length}; }
+function vgLitIslands(){ const u = currentUser(); if(!u) return {lit:0,n:0}; const is = vgIslands(u); if(vgDemo().unlock) return {lit:is.length, n:is.length}; return {lit:is.filter(i=>i.done).length, n:is.length}; }
 function vgWdOk(it, st){ const need = it.t==='all'? st.n : Math.min(it.t, st.n); return st.lit >= need; }
 function vgWdNeedText(it, st){ if(it.t==='all') return '全部通關'; return '通關 '+Math.min(it.t, Math.max(1,st.n))+' 座島'; }
 function vgWardrobe(){
@@ -3595,6 +3601,19 @@ function vgSetFlag(uid, cid, key){
   const s = vgProgAll(); if(!s[uid]) s[uid] = {}; if(!s[uid][cid]) s[uid][cid] = {};
   s[uid][cid][key] = true; storageSet('lms-vg-prog', s);
 }
+/* ---- 展示模式(只有管理員;只存在這台電腦,不動真實進度、不寫進雲端) ---- */
+function vgDemo(){ if(!isAdmin()) return {mode:'real', unlock:false}; const d = storageGet('lms-vg-demo', null) || {}; return {mode: (d.mode==='none'||d.mode==='all')? d.mode : 'real', unlock: d.unlock===true}; }
+function vgDemoSave(d){ storageSet('lms-vg-demo', d); }
+function vgDemoSet(mode){ const d = vgDemo(); d.mode = mode; vgDemoSave(d); STATE.vgSel = null; render(); }
+function vgDemoUnlock(on){ const d = vgDemo(); d.unlock = !!on; vgDemoSave(d); render(); }
+function vgReplayTravel(){ if((STATE.village.islands||[]).length<2){ alert('至少要有 2 座島才有過島動畫'); return; } STATE.vgForceTravel = true; STATE.vgIsl = null; STATE.vgSel = null; render(); }
+function vgDemoBarHtml(){
+  if(!isAdmin()) return '';
+  const d = vgDemo(); const b = (m,t)=>`<button class="vg-dm ${d.mode===m?'on':''}" onclick="vgDemoSet('${m}')">${t}</button>`;
+  return `<div class="vg-demo"><b>🎬 展示模式</b>${b('none','🌫 全部未完成')}${b('all','✨ 一鍵點亮全部')}${b('real','↩ 真實進度')}
+    <label class="vg-dl"><input type="checkbox" ${d.unlock?'checked':''} onchange="vgDemoUnlock(this.checked)"> 🎁 衣櫃與裝飾全解鎖</label><button class="vg-dm" onclick="vgReplayTravel()">⛵ 重播過島動畫</button>
+    <small>只有管理員看得到;只在這台電腦生效,不會動到真實進度。</small></div>`;
+}
 function vgSetTest(on){ storageSet('lms-vg-testmode', !!on); render(); }
 function vgResetSim(){
   if(!confirm('把「測試用」的學習村進度全部清掉嗎?\n(只清測試用的點擊紀錄,不會動到任何真實的看影片、測驗紀錄)')) return;
@@ -3655,8 +3674,9 @@ function vgIslands0(u, all){
     const bs = [];
     courses.forEach((c,k)=>{
       const defs = vgStepsDef(c, u);
-      const flags = defs.map(d=> vgRealFlag(u,c,d.key,defs) || vgFlag(u.id,c.id,d.key) || (d.key==='doc' && vgFlag(u.id,c.id,'doc')));
-      const realDone = isCourseComplete(u.id, c.id);
+      const dm = vgDemo().mode;
+      const flags = defs.map(d=> dm==='all'? true : dm==='none'? false : (vgRealFlag(u,c,d.key,defs) || vgFlag(u.id,c.id,d.key) || (d.key==='doc' && vgFlag(u.id,c.id,'doc'))));
+      const realDone = dm==='all'? true : dm==='none'? false : isCourseComplete(u.id, c.id);
       const done = realDone || flags.every(Boolean);
       const prereq = isCourseLocked(u.id, c);
       const prevDone = k===0 || bs[k-1].done;
@@ -3670,7 +3690,7 @@ function vgIslands0(u, all){
       });
       const pp = userProgress(u.id)[c.id] || {};
       const hasQuiz = defs.some(d=>d.key==='quiz');
-      const score = (pp.quizPassed && typeof pp.quizScore==='number')? pp.quizScore : (vgFlag(u.id,c.id,'quiz')? 100 : null);
+      const score = dm==='all'? (hasQuiz? 100 : null) : dm==='none'? null : ((pp.quizPassed && typeof pp.quizScore==='number')? pp.quizScore : (vgFlag(u.id,c.id,'quiz')? 100 : null));
       bs.push({idx:k, course:c, steps, done, locked, prereq, hasQuiz, score, doneSteps:steps.filter(s=>s.done).length,
         lockReason: islandLocked? '先點亮上一座島' : prereq? '先完成前置課程' : (k>0? '先點亮「'+courses[k-1].title+'」' : '')});
     });
@@ -3678,6 +3698,8 @@ function vgIslands0(u, all){
     const o = {idx: out.length, cfgIdx: ii, island: isl, buildings: bs, done, locked: islandLocked, doneCount: bs.filter(b=>b.done).length, total: bs.length};
     const lit = o.doneCount, qn = bs.filter(b=>b.hasQuiz).length, s90 = bs.filter(b=>b.score!==null && b.score>=90).length;
     o.decoFlags = [lit>=Math.min(2,bs.length), done, qn>0 && s90>=1, qn>0 && s90>=Math.max(1,Math.min(3,qn))];
+    if(vgDemo().unlock) o.decoFlags = [true,true,true,true];
+    o.interOk = done || vgDemo().unlock;
     o.state = done? 'done' : islandLocked? 'locked' : 'open';
     if(!done && !islandLocked && !curTaken){ o.current = true; curTaken = true; }
     const curB = bs.find(b=>!b.done && !b.locked);
@@ -3769,6 +3791,7 @@ function vgHeadHtml(c){
     <div class="vg-lv">Lv.${x.lv+1} ${x.lvName}</div>
     <div class="vg-bar"><i style="width:${barPct}%"></i></div>
     <div class="vg-row"><span>${escapeHtml(sub)}</span><span>${x.max? '已達最高等級 ✨' : x.xp+' / '+x.next+' XP'}</span></div>
+    ${vgDemoBarHtml()}
     <div class="vg-btns"><button class="vg-hb" onclick="vgOpenWardrobe()">👕 衣櫃</button><button class="vg-hb" onclick="vgOpenDecor()">🎁 我的裝飾 ${vgDecoCount(c.is).got}/${vgDecoCount(c.is).total}</button></div>
     ${(VG_CLOUD && !isAdmin())? '' : ''}<div class="vg-test ${on?'on':''}" ${(VG_CLOUD && !isAdmin())? 'style="display:none"' : ''}><label><input type="checkbox" ${on?'checked':''} onchange="vgSetTest(this.checked)"> 🧪 測試模式${on? '(點「模擬完成」就能直接過關,不會動到真實進度)' : ''}</label>${on? '<button onclick="vgResetSim()">↺ 重設測試進度</button>' : ''}</div>`;
 }
@@ -3955,7 +3978,8 @@ function vgAfterRender(){
     if(STATE.view!=='village' || !document.getElementById('vgStage')) return;
     try{
       let travel = null;
-      if(!c.I){
+      if(!c.I && STATE.vgForceTravel){ STATE.vgForceTravel = false; if(c.is.length>1) travel = {from:0, to:1, key:'demo'}; }
+      else if(!c.I && vgDemo().mode==='real'){
         const seen = Object.assign({}, vgTravGet());
         for(let f=0; f<c.is.length-1; f++){
           if(c.is[f].done && !seen[c.is[f].island.id+'>'+c.is[f+1].island.id]){ travel = {from:f, to:f+1, key:c.is[f].island.id+'>'+c.is[f+1].island.id}; break; }
@@ -4518,7 +4542,7 @@ function vgBuildScene(lib, stage, ctx){
   if(mode==='island'){
     const I = IS[ctx.isl], n = I.buildings.length;
     const il = K.island(I.island.theme, {n, locks:I.buildings.map(b=>b.locked && !b.done), names:I.buildings.map(b=>vgShortTitle(b.course)), states:I.buildings.map(b=>b.done?'done':(b.locked?'lock':'cur')), signs:true, arch:false});
-    il.setDecos(I.decoFlags); il.setInter(I.done); root.add(il.g); islands.push(il);
+    il.setDecos(I.decoFlags); il.setInter(I.interOk); root.add(il.g); islands.push(il);
     il.bl.forEach(b=>targets.push(b));
     il.g.add(ms); msHost = il.g; ms.scale.setScalar(msScale);
     let cur = STATE.vgSel!=null? STATE.vgSel : Math.max(0, I.buildings.findIndex(b=>b.current));
@@ -4538,7 +4562,7 @@ function vgBuildScene(lib, stage, ctx){
     sea.position.y = -.62; root.add(sea);
     IS.forEach((I,k)=>{
       const il = K.island(I.island.theme, {n:I.buildings.length, locks:I.buildings.map(b=>b.locked && !b.done), signs:false, arch:true});
-      il.setDecos(I.decoFlags); il.setInter(I.done);
+      il.setDecos(I.decoFlags); il.setInter(I.interOk);
       il.g.scale.setScalar(sc); il.g.position.set(lay.pos[k][0], 0, lay.pos[k][1]); il.g.userData.iidx = k;
       root.add(il.g); targets.push(il.g); islands.push(il);
       /* 未解鎖的島蓋一層薄霧 */

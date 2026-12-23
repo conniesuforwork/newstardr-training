@@ -250,6 +250,12 @@
 .vg-dm.on{background:#e9a825;color:#fff;border-color:#e9a825}
 .vg-dl{display:flex;gap:4px;align-items:center;cursor:pointer;margin:0 4px}
 
+.vg-skip{position:absolute;right:14px;bottom:14px;z-index:6;border:0;border-radius:999px;padding:8px 16px;font-size:13px;font-weight:700;background:rgba(255,250,240,.92);color:#5a3a24;box-shadow:0 2px 8px rgba(0,0,0,.15);cursor:pointer}
+.vg-arrive{position:absolute;left:50%;top:12%;z-index:6;transform:translateX(-50%);text-align:center;background:rgba(255,250,240,.95);border-radius:22px;padding:12px 26px;box-shadow:0 6px 20px rgba(0,0,0,.18);color:#5a3a24;animation:vgArr .7s cubic-bezier(.2,1.4,.4,1) both;pointer-events:none}
+.vg-arrive small{display:block;font-size:12px;opacity:.7;margin-bottom:2px}
+.vg-arrive b{font-size:22px;white-space:nowrap}
+@keyframes vgArr{from{opacity:0;transform:translateX(-50%) translateY(-16px) scale(.85)}to{opacity:1;transform:translateX(-50%) translateY(0) scale(1)}}
+
 </style>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.188.0/examples/jsm/"}}</script>
 </head>
@@ -301,7 +307,7 @@ function storageSet(key, value){
 
 /* Shared backend: Google Apps Script + Google Sheet */
 // Shown on the login screen and in the sidebar, so it is easy to tell which build is actually live.
-const APP_VERSION = '2026.12.23-L3 學習村';
+const APP_VERSION = '2026.12.23-L4 學習村';
 const API_URL = 'https://script.google.com/macros/s/AKfycbzECIWlnmrXBzrZUNwLVyxF7geQMGJK-QddoeWCzd5WtEDMdixD3sKhKKKYT2owa5LJcQ/exec';
 let __jsonpCounter = 0;
 function jsonpRequest(params, ms){
@@ -4560,6 +4566,8 @@ function vgBuildScene(lib, stage, ctx){
   Object.assign(sun.shadow.camera, {left:-sb,right:sb,top:sb,bottom:-sb,near:1,far:60});
   sun.shadow.bias = -0.0004; scene.add(sun);
   const cam = new THREE.PerspectiveCamera(22, 1, .1, 260);
+  const camP0 = new THREE.Vector3(), camL0 = new THREE.Vector3(); let camK = 1;
+  let arrive = null, skipTravel = false;
   const M = (c,o)=>new THREE.MeshStandardMaterial(Object.assign({color:c, roughness:.7, metalness:0}, o||{}));
   const root = new THREE.Group(); scene.add(root);
   const lab = document.getElementById('vgLabels');
@@ -4626,8 +4634,10 @@ function vgBuildScene(lib, stage, ctx){
       root.add(veh.g);
       const old = ms.parent; old.remove(ms); veh.g.add(ms); ms.scale.setScalar(.5/vs); ms.position.set(veh.seat[0], veh.seat[1]+.35, veh.seat[2]);
       const flies = ['town','space','spa'].includes(IS[f].island.theme);
-      trav = {veh, sx, sz, ex, ez, t0:null, dur:4.6, flies, to:t, host:islands[t], dx, dz};
+      trav = {veh, sx, sz, ex, ez, t0:null, dur:7.2, k:0, flies, to:t, host:islands[t], dx, dz};
       veh.g.position.set(sx, 0, sz);
+      lab.style.display = 'none';
+      const sk = document.createElement('button'); sk.className = 'vg-skip'; sk.textContent = '跳過 ⏭'; sk.onclick = ()=>{ skipTravel = true; }; stage.appendChild(sk);
     }
   }
   const paintTags = ()=>tagInfo.forEach((t,i)=>t.paint(mode==='island' && i===STATE.vgSel));
@@ -4639,6 +4649,7 @@ function vgBuildScene(lib, stage, ctx){
     const k = Math.max(1, 1.45/cam.aspect);
     if(mode==='island'){ const zf = .86+.14*(islands[0]? islands[0].R/4.5 : 1); cam.position.set(0, 15*k*zf, 24.5*k*zf); cam.lookAt(0,-.6,.5); }
     else { const d = Math.max(.55, lay.ex/8.2)*k*(mode==='arch'&&IS.length>3? 1.08:1); cam.position.set(0, 16.5*d, 22*d); cam.lookAt(0,-.8,.6); }
+    camP0.copy(cam.position); camL0.set(mode==='island'? 0:0, mode==='island'? -.6:-.8, mode==='island'? .5:.6); camK = k;
     cam.updateProjectionMatrix();
   }
   fit();
@@ -4683,12 +4694,52 @@ function vgBuildScene(lib, stage, ctx){
   const reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
   const tmp = new THREE.Vector3();
   const ease = x=>x<.5? 2*x*x : 1-Math.pow(-2*x+2,2)/2;
+  const vpW = new THREE.Vector3(), dpW = new THREE.Vector3(), cp = new THREE.Vector3(), cl = new THREE.Vector3(), tp = new THREE.Vector3(), tl = new THREE.Vector3();
+  const sm = x=>{ x = Math.max(0, Math.min(1, x)); return x*x*(3-2*x); };
+  let nowS = 0;
+  function landed(){
+    const host = trav.host, toIdx = trav.to; trav.veh.g.remove(ms); root.remove(trav.veh.g);
+    host.g.add(ms); ms.scale.setScalar(.4/lay.sc); const p = host.stand(2); ms.position.set(p[0], msBaseY/lay.sc*.7+p[2], p[1]);
+    if(host.fog){ host.fog.opacity = 0; host.g.remove(host.fogMesh); host.fog = null; }
+    arrive = {to:toIdx, t0:nowS};
+    trav = null;
+    const th = vgThemeInfo(IS[toIdx].island.theme);
+    const bn = document.createElement('div'); bn.className = 'vg-arrive'; bn.id = 'vgArrive';
+    bn.innerHTML = '<small>抵達新的島嶼</small><b>'+th.icon+' 歡迎來到「'+escapeHtml(IS[toIdx].island.name||'')+'」</b>';
+    stage.appendChild(bn);
+  }
+  function endArrive(){
+    const to = arrive.to; arrive = null; lab.style.display = '';
+    const e1 = document.getElementById('vgArrive'); if(e1) e1.remove(); const e2 = stage.querySelector('.vg-skip'); if(e2) e2.remove();
+    vgEnter(to);
+  }
+  /* 過島時的鏡頭:拉近出發 → 跟著交通工具 → 新島放大 */
+  function camTravel(){
+    root.updateMatrixWorld(true);
+    const toIdx = trav? trav.to : arrive.to, sc = lay.sc;
+    islands[toIdx].g.getWorldPosition(dpW);
+    const k = trav? trav.k : 1;
+    /* 近拍:交通工具斜後上方 */
+    let a = camP0.clone(), la = camL0.clone();
+    if(trav){
+      trav.veh.g.getWorldPosition(vpW);
+      cp.set(vpW.x, vpW.y+3.8, vpW.z+7.2); cl.copy(vpW).lerp(dpW, .28); cl.y = vpW.y+.35;
+      const w1 = sm(k/.16);
+      a.lerp(cp, w1); la.lerp(cl, w1);
+    }
+    /* 新島放大 */
+    const d = sc*.95*camK;
+    tp.set(dpW.x, dpW.y+15*d, dpW.z+24.5*d); tl.set(dpW.x, dpW.y-.6*sc, dpW.z+.5*sc);
+    const w2 = trav? sm((k-.8)/.2) : 1;
+    a.lerp(tp, w2); la.lerp(tl, w2);
+    cam.position.copy(a); cam.lookAt(la);
+  }
   function frame(t){
     if(dead) return;
     if(!stage.isConnected){ destroy(); return; }
     raf = requestAnimationFrame(frame);
     if(document.hidden || t-last < 24) return; last = t;
-    const sec = t/1000;
+    const sec = t/1000; nowS = sec;
     if(!dragging){ rotY += vel; vel *= 0.93; }
     root.rotation.y = rotY;
     islands.forEach(il=>il.update(reduce? 0 : sec));
@@ -4710,13 +4761,12 @@ function vgBuildScene(lib, stage, ctx){
       trav.veh.g.position.set(x, lift + (trav.flies? 0 : Math.sin(sec*3)*.04), z);
       trav.veh.update(sec);
       if(trav.host.fog) trav.host.fog.opacity = .62*(1-Math.max(0,(k-.45)/.55));
-      if(k>=1){
-        const host = trav.host; trav.veh.g.remove(ms); root.remove(trav.veh.g);
-        host.g.add(ms); ms.scale.setScalar(.4/lay.sc); const p = host.stand(2); ms.position.set(p[0], msBaseY/lay.sc*.7+p[2], p[1]);
-        if(host.fog){ host.g.remove(host.fogMesh); host.fog = null; }
-        trav = null; vgToast('🎉 抵達新的島嶼!');
-      }
+      trav.k = k;
+      if(k>=1 || skipTravel) landed();
+    } else if(arrive){
+      if(skipTravel || sec-arrive.t0 > 2.0) endArrive();
     } else { ms.position.y = msBaseY/lay.sc*.7 + (reduce? 0 : Math.sin(sec*2.2)*.05); }
+    if(trav || arrive) camTravel();
     root.updateMatrixWorld(true);
     const w = stage.clientWidth, hh = stage.clientHeight;
     tagInfo.forEach((ti,i)=>{
@@ -4733,6 +4783,7 @@ function vgBuildScene(lib, stage, ctx){
     if(dead) return; dead = true;
     cancelAnimationFrame(raf);
     if(ro) ro.disconnect();
+    lab.style.display = '';
     canvas.removeEventListener('pointerdown', onDown); canvas.removeEventListener('pointermove', onMove);
     canvas.removeEventListener('pointerup', onUp); canvas.removeEventListener('pointercancel', onUp);
     scene.traverse(o=>{ if(o.geometry) o.geometry.dispose(); if(o.material){ (Array.isArray(o.material)? o.material : [o.material]).forEach(m=>{ if(m.map) m.map.dispose(); m.dispose(); }); } });

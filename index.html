@@ -307,7 +307,7 @@ function storageSet(key, value){
 
 /* Shared backend: Google Apps Script + Google Sheet */
 // Shown on the login screen and in the sidebar, so it is easy to tell which build is actually live.
-const APP_VERSION = '2026.12.23-L5 學習村';
+const APP_VERSION = '2026.12.23-L6 學習村';
 const API_URL = 'https://script.google.com/macros/s/AKfycbzECIWlnmrXBzrZUNwLVyxF7geQMGJK-QddoeWCzd5WtEDMdixD3sKhKKKYT2owa5LJcQ/exec';
 let __jsonpCounter = 0;
 function jsonpRequest(params, ms){
@@ -3809,7 +3809,7 @@ function vgHeadHtml(c){
     <div class="vg-bar"><i style="width:${barPct}%"></i></div>
     <div class="vg-row"><span>${escapeHtml(sub)}</span><span>${x.max? '已達最高等級 ✨' : x.xp+' / '+x.next+' XP'}</span></div>
     ${vgDemoBarHtml()}
-    <div class="vg-btns"><button class="vg-hb" onclick="vgOpenWardrobe()">👕 衣櫃</button><button class="vg-hb" onclick="vgOpenDecor()">🎁 我的裝飾 ${vgDecoCount(c.is).got}/${vgDecoCount(c.is).total}</button></div>
+    <div class="vg-btns"><button class="vg-hb" onclick="vgOpenWardrobe()">👕 衣櫃</button><button class="vg-hb" onclick="vgOpenDecor()">🎁 我的裝飾 ${vgDecoCount(c.is).got}/${vgDecoCount(c.is).total}</button>${(!c.I && c.is.length>1)? '<button class="vg-hb" onclick="vgReplayTravel()">⛵ 重看過島動畫</button>' : ''}</div>
     ${(VG_CLOUD && !isAdmin())? '' : ''}<div class="vg-test ${on?'on':''}" ${(VG_CLOUD && !isAdmin())? 'style="display:none"' : ''}><label><input type="checkbox" ${on?'checked':''} onchange="vgSetTest(this.checked)"> 🧪 測試模式${on? '(點「模擬完成」就能直接過關,不會動到真實進度)' : ''}</label>${on? '<button onclick="vgResetSim()">↺ 重設測試進度</button>' : ''}</div>`;
 }
 function vgAccHtml(id, title, sum, body){
@@ -3995,7 +3995,7 @@ function vgAfterRender(){
     if(STATE.view!=='village' || !document.getElementById('vgStage')) return;
     try{
       let travel = null;
-      if(!c.I && STATE.vgForceTravel){ STATE.vgForceTravel = false; if(c.is.length>1) travel = {from:0, to:1, key:'demo'}; }
+      if(!c.I && STATE.vgForceTravel){ STATE.vgForceTravel = false; if(c.is.length>1){ let f = 0; c.is.forEach((x,i)=>{ if(x.done && i<c.is.length-1) f = i; }); travel = {from:f, to:f+1, key:'demo'}; } }
       else if(!c.I && vgDemo().mode==='real'){
         const seen = Object.assign({}, vgTravGet());
         for(let f=0; f<c.is.length-1; f++){

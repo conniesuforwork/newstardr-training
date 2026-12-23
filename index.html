@@ -307,7 +307,7 @@ function storageSet(key, value){
 
 /* Shared backend: Google Apps Script + Google Sheet */
 // Shown on the login screen and in the sidebar, so it is easy to tell which build is actually live.
-const APP_VERSION = '2026.12.23-L4 學習村';
+const APP_VERSION = '2026.12.23-L5 學習村';
 const API_URL = 'https://script.google.com/macros/s/AKfycbzECIWlnmrXBzrZUNwLVyxF7geQMGJK-QddoeWCzd5WtEDMdixD3sKhKKKYT2owa5LJcQ/exec';
 let __jsonpCounter = 0;
 function jsonpRequest(params, ms){
@@ -4207,10 +4207,7 @@ function roundedStar(R,ri,rc){const pts=[];for(let i=0;i<10;i++){const a=Math.PI
   for(let i=0;i<n;i++){const p=pts[i],a=pts[(i+n-1)%n],b=pts[(i+1)%n];const f=u=>{const dx=u[0]-p[0],dy=u[1]-p[1],l=Math.hypot(dx,dy);return[p[0]+dx/l*rc,p[1]+dy/l*rc]};const s1=f(a),s2=f(b);i?s.lineTo(s1[0],s1[1]):s.moveTo(s1[0],s1[1]);s.quadraticCurveTo(p[0],p[1],s2[0],s2[1])}s.closePath();return s}
 function face(g,zf,dark){const arc=(rad,tube,x,y,rot)=>{const t=clay(new THREE.TorusGeometry(rad,tube,10,20,Math.PI),dark,x,y,zf);t.rotation.z=rot;t.castShadow=false;return t};g.add(arc(.095,.026,-.26,-.02,0),arc(.095,.026,.26,-.02,0),arc(.075,.022,0,-.16,Math.PI));
   [-1,1].forEach(sx=>{const c=clay(sph(.1),M(0xff9aa8,{transparent:true,opacity:.75}),sx*.43,-.12,zf-.02);c.scale.set(1.25,.8,.35);c.castShadow=false;g.add(c)})}
-function mascot(o={}){const g=new THREE.Group();const col=o.color||0xeeaf1f,dark=M(0x5a3a28);
-  const geo=new THREE.ExtrudeGeometry(roundedStar(1,.52,.24),{depth:.3,bevelEnabled:true,bevelThickness:.24,bevelSize:.13,bevelSegments:10,curveSegments:14});geo.center();
-  g.add(clay(geo,new THREE.MeshPhysicalMaterial({color:col,roughness:.5,clearcoat:.25})));face(g,.3/2+.25,dark);
-  const lim=M(new THREE.Color(col).multiplyScalar(.93).getHex());[-1,1].forEach(sx=>{g.add(clay(sph(.13),lim,sx*.9,-.28,.05));const f=clay(sph(.15),lim,sx*.3,-.92,.05);f.scale.set(1.2,.8,1.1);g.add(f)});
+function dressUp(g,o){
   const hat=o.hat;const W=M(0xffffff),R=M(0xe86a7a);
   if(hat==='nurse'){g.add(clay(RB(.62,.2,.42,.08),W,0,1.02,.1));g.add(clay(RB(.06,.14,.05,.02),R,0,1.02,.32),clay(RB(.14,.06,.05,.02),R,0,1.02,.325))}
   if(hat==='chef'){g.add(clay(cyl(.28,.26,.28,20),W,0,1.08,.05));[[-.18,0],[.18,0],[0,.08],[0,-.1]].forEach(([x,z])=>g.add(clay(sph(.2),W,x,1.32,z+.05)))}
@@ -4225,12 +4222,18 @@ function mascot(o={}){const g=new THREE.Group();const col=o.color||0xeeaf1f,dark
   if(a.includes('bag')){g.add(clay(RB(.55,.6,.28,.1),M(0xe8505a),0,-.1,-.55));g.add(clay(RB(.4,.2,.3,.06),M(0xc23a48),0,.1,-.55))}
   if(a.includes('cape')){const sh=new THREE.Shape();sh.moveTo(-.55,0);sh.lineTo(.55,0);sh.lineTo(.8,-1.1);sh.quadraticCurveTo(0,-.9,-.8,-1.1);sh.closePath();const c=clay(new THREE.ShapeGeometry(sh),M(0x7a6aff,{side:THREE.DoubleSide}),0,.35,-.5);g.add(c)}
   if(a.includes('vest')){const vs=clay(new THREE.TorusGeometry(.5,.07,10,28),M(0x5f87b0),0,-.2,.18);vs.scale.set(1,.6,.4);g.add(vs)}
+}
+function mascot(o={}){const g=new THREE.Group();const col=o.color||0xeeaf1f,dark=M(0x5a3a28);
+  const geo=new THREE.ExtrudeGeometry(roundedStar(1,.52,.24),{depth:.3,bevelEnabled:true,bevelThickness:.24,bevelSize:.13,bevelSegments:10,curveSegments:14});geo.center();
+  g.add(clay(geo,new THREE.MeshPhysicalMaterial({color:col,roughness:.5,clearcoat:.25})));face(g,.3/2+.25,dark);
+  const lim=M(new THREE.Color(col).multiplyScalar(.93).getHex());[-1,1].forEach(sx=>{g.add(clay(sph(.13),lim,sx*.9,-.28,.05));const f=clay(sph(.15),lim,sx*.3,-.92,.05);f.scale.set(1.2,.8,1.1);g.add(f)});
+  dressUp(g,o);
   g.scale.setScalar(o.size||1);return g}
-function moon(){const g=new THREE.Group();const sh=new THREE.Shape();sh.absarc(0,0,1,Math.PI*.2,Math.PI*1.8,false);sh.absarc(.38,.1,.82,Math.PI*1.62,Math.PI*.36,true);
-  const geo=new THREE.ExtrudeGeometry(sh,{depth:.3,bevelEnabled:true,bevelThickness:.22,bevelSize:.12,bevelSegments:8,curveSegments:24});geo.center();g.add(clay(geo,M(0xf6d97a,{roughness:.5})));face(g,.5,M(0x5a3a28));g.children[g.children.length-1].position.x-=.2;return g}
-function cloud(){const g=new THREE.Group();const m=M(0xf4f8ff,{roughness:.8});[[0,0,.55],[.55,-.1,.42],[-.55,-.1,.42],[.2,.35,.4]].forEach(([x,y,r])=>g.add(clay(sph(r),m,x,y,0)));g.add(clay(sph(.01),m));
+function moon(col){const g=new THREE.Group();const sh=new THREE.Shape();sh.absarc(0,0,1,Math.PI*.2,Math.PI*1.8,false);sh.absarc(.38,.1,.82,Math.PI*1.62,Math.PI*.36,true);
+  const geo=new THREE.ExtrudeGeometry(sh,{depth:.3,bevelEnabled:true,bevelThickness:.22,bevelSize:.12,bevelSegments:8,curveSegments:24});geo.center();g.add(clay(geo,M(col||0xf6d97a,{roughness:.5})));face(g,.5,M(0x5a3a28));g.children[g.children.length-1].position.x-=.2;return g}
+function cloud(col){const g=new THREE.Group();const m=M(col||0xf4f8ff,{roughness:.8});[[0,0,.55],[.55,-.1,.42],[-.55,-.1,.42],[.2,.35,.4]].forEach(([x,y,r])=>g.add(clay(sph(r),m,x,y,0)));g.add(clay(sph(.01),m));
   [-1,1].forEach(s=>g.add(clay(sph(.05),M(0x5a3a28),s*.2,0,.52)));const sm=clay(new THREE.TorusGeometry(.08,.02,8,12,Math.PI),M(0x5a3a28),0,-.08,.52);sm.rotation.z=Math.PI;g.add(sm);return g}
-function bear(){const g=new THREE.Group();const m=M(0xd9a877,{roughness:.8});g.add(clay(sph(.7),m,0,-.1,0));g.add(clay(sph(.5),m,0,.55,.05));[-1,1].forEach(s=>{g.add(clay(sph(.18),m,s*.38,.95,0));g.add(clay(sph(.09),M(0xffd8b8),s*.38,.95,.1))});g.add(clay(sph(.2),M(0xffe6c8),0,.48,.42));g.add(clay(sph(.06),M(0x4a3a34),0,.52,.6));[-1,1].forEach(s=>g.add(clay(sph(.05),M(0x4a3a34),s*.17,.65,.46)));return g}
+function bear(col){const g=new THREE.Group();const m=M(col||0xd9a877,{roughness:.8});g.add(clay(sph(.7),m,0,-.1,0));g.add(clay(sph(.5),m,0,.55,.05));[-1,1].forEach(s=>{g.add(clay(sph(.18),m,s*.38,.95,0));g.add(clay(sph(.09),M(0xffd8b8),s*.38,.95,.1))});g.add(clay(sph(.2),M(0xffe6c8),0,.48,.42));g.add(clay(sph(.06),M(0x4a3a34),0,.52,.6));[-1,1].forEach(s=>g.add(clay(sph(.05),M(0x4a3a34),s*.17,.65,.46)));return g}
 
 
 /* ---------- 新增小道具 ---------- */
@@ -4498,10 +4501,19 @@ function build(kind,lock,sign){const b=kit1.building(kind,false,sign);
 const HAT_COL={default:0xeeaf1f,pink:0xf2a8b8,blue:0x8fd0e8,green:0xb8e08a,purple:0xc9a8ff};
 function makeMascot(w){
   w=w||{};const kind=w.mascot||'star';
-  if(kind==='moon'){const g=moon();g.scale.setScalar(.85);return g}
-  if(kind==='cloud'){const g=cloud();g.scale.setScalar(.95);return g}
-  if(kind==='bear'){const g=bear();g.scale.setScalar(.9);return g}
-  return mascot({hat:w.hat&&w.hat!=='none'?w.hat:null,color:HAT_COL[w.color]||HAT_COL.default,acc:w.acc||[]});
+  const hat=w.hat&&w.hat!=='none'?w.hat:null,acc=w.acc||[];
+  const cc=(w.color&&w.color!=='default')?HAT_COL[w.color]:null;
+  if(kind==='star')return mascot({hat,color:HAT_COL[w.color]||HAT_COL.default,acc});
+  /* 小月亮、小雲朵、小熊:一樣可以換顏色、帽子、配件 */
+  const T={moon:{b:()=>moon(cc),s:.85,h:[-.1,.18,.3,.9],a:[-.62,-.24,.12,.7]},
+           cloud:{b:()=>cloud(cc?new THREE.Color(cc).lerp(new THREE.Color(0xffffff),.35).getHex():null),s:.95,h:[.15,.05,.1,.75],a:[0,-.05,.05,.8]},
+           bear:{b:()=>bear(cc),s:.9,h:[0,.12,.08,.85],a:[0,.05,.3,.9]}}[kind]||null;
+  if(!T)return mascot({hat,color:HAT_COL[w.color]||HAT_COL.default,acc});
+  const g=T.b();
+  const put=(o,P)=>{const d=new THREE.Group();dressUp(d,o);d.position.set(P[0],P[1],P[2]);d.scale.setScalar(P[3]);g.add(d)};
+  if(hat)put({hat},T.h);
+  if(acc.length)put({acc},kind==='bear'?[0,T.a[1],T.a[2],T.a[3]]:T.a);
+  g.scale.setScalar(T.s);return g;
 }
 
 /* ---------- 交通工具(島與島之間) ---------- */
@@ -4509,7 +4521,7 @@ function vehicle(key){
   const va=anims;anims=[];const g=new THREE.Group();let seat=[0,.5,0];
   const raft=(c=0xb98b5c)=>g.add(clay(RB(1.3,.12,1.0,.05),M(c),0,.05,0));
   if(key==='farm'){raft();const c=cow();c.scale.setScalar(.85);c.position.set(0,.1,0);g.add(c);seat=[0,1.0,0]}
-  else if(key==='harbor'){const b=boat(g,0,0,0xe86a5a,0xffffff,0);b.position.y=0;seat=[-.4,.75,0]}
+  else if(key==='harbor'){const b=boat(g,0,0,0xe86a5a,0xffffff,0);b.position.y=0;seat=[-.35,.3,.12]}
   else if(key==='spa'){const pt=clay(cyl(.7,.6,.12,20),M(0xf2b6c4),0,.08,0);g.add(pt);for(let i=0;i<6;i++){const a=i*Math.PI/3;const p=clay(cyl(0,.25,.5,8),M(0xff9fb5),Math.cos(a)*.6,.3,Math.sin(a)*.6);p.rotation.z=Math.cos(a)*.5;p.rotation.x=-Math.sin(a)*.5;g.add(p)}butterfly(g,0,0,.4,1.3,0,0xffa8c8);seat=[0,.5,0]}
   else if(key==='town'){const b=clay(sph(.55),M(0xe86a5a),0,1.9,0);b.scale.set(1,1.15,1);g.add(b);g.add(clay(RB(.4,.25,.4,.06),M(0xc9a27a),0,.9,0));[-.15,.15].forEach(x=>g.add(clay(cyl(.01,.01,.6,4),M(0x8a6048),x,1.3,0)));seat=[0,1.15,0]}
   else if(key==='forest'){const l=clay(sph(.7),M(0x7fb85a),0,.12,0);l.scale.set(1.4,.22,.9);g.add(l);g.add(clay(cyl(.03,.03,.5,5),M(0x6a4a38),.75,.2,0));seat=[0,.5,0]}
@@ -4606,7 +4618,7 @@ function vgBuildScene(lib, stage, ctx){
       il.g.scale.setScalar(sc); il.g.position.set(lay.pos[k][0], 0, lay.pos[k][1]); il.g.userData.iidx = k;
       root.add(il.g); targets.push(il.g); islands.push(il);
       /* 未解鎖的島蓋一層薄霧 */
-      const showFog = I.locked || (ctx.travel && ctx.travel.to===k);
+      const showFog = I.locked && !(ctx.travel && ctx.travel.to===k);
       if(showFog){
         const fm = new THREE.MeshBasicMaterial({color:0xffffff, transparent:true, opacity:.62, depthWrite:false});
         const fg = new THREE.Mesh(new THREE.SphereGeometry(il.R*1.15,24,16), fm); fg.scale.set(1,.45,1); fg.position.y = .9; il.g.add(fg); il.fog = fm; il.fogMesh = fg;
@@ -4630,11 +4642,11 @@ function vgBuildScene(lib, stage, ctx){
       const dx = B[0]-A[0], dz = B[1]-A[1], L = Math.hypot(dx,dz);
       const edge = 4.6*sc*.9;
       const sx = A[0]+dx/L*edge, sz = A[1]+dz/L*edge, ex = B[0]-dx/L*edge, ez = B[1]-dz/L*edge;
-      const vs = .62; veh.g.scale.setScalar(vs); veh.g.rotation.y = Math.atan2(-dz, dx);
+      const vs = .95; veh.g.scale.setScalar(vs); veh.g.rotation.y = Math.atan2(-dz, dx);
       root.add(veh.g);
-      const old = ms.parent; old.remove(ms); veh.g.add(ms); ms.scale.setScalar(.5/vs); ms.position.set(veh.seat[0], veh.seat[1]+.35, veh.seat[2]);
+      const old = ms.parent; old.remove(ms); veh.g.add(ms); ms.scale.setScalar(.5/vs); { const bt = ({star:.92,moon:.95,cloud:.52,bear:.8})[wd.mascot||'star'] || .9; ms.position.set(veh.seat[0], veh.seat[1] + bt*.5/vs - .1, veh.seat[2]); }
       const flies = ['town','space','spa'].includes(IS[f].island.theme);
-      trav = {veh, sx, sz, ex, ez, t0:null, dur:7.2, k:0, flies, to:t, host:islands[t], dx, dz};
+      trav = {veh, sx, sz, ex, ez, t0:null, dur:8.6, k:0, flies, to:t, host:islands[t], dx, dz};
       veh.g.position.set(sx, 0, sz);
       lab.style.display = 'none';
       const sk = document.createElement('button'); sk.className = 'vg-skip'; sk.textContent = '跳過 ⏭'; sk.onclick = ()=>{ skipTravel = true; }; stage.appendChild(sk);
@@ -4723,8 +4735,11 @@ function vgBuildScene(lib, stage, ctx){
     let a = camP0.clone(), la = camL0.clone();
     if(trav){
       trav.veh.g.getWorldPosition(vpW);
-      cp.set(vpW.x, vpW.y+3.8, vpW.z+7.2); cl.copy(vpW).lerp(dpW, .28); cl.y = vpW.y+.35;
-      const w1 = sm(k/.16);
+      /* 同時看得到「交通工具」和「前方的新島」,越靠近越拉近 */
+      const dist = Math.hypot(dpW.x-vpW.x, dpW.z-vpW.z), dd = Math.max(7.5, (dist+5.2)*1.5)*camK;
+      cl.copy(vpW).lerp(dpW, .45); cl.y = .2;
+      cp.set(cl.x, cl.y+dd*.6, cl.z+dd*.95);
+      const w1 = sm(k/.1);
       a.lerp(cp, w1); la.lerp(cl, w1);
     }
     /* 新島放大 */
@@ -4764,7 +4779,7 @@ function vgBuildScene(lib, stage, ctx){
       trav.k = k;
       if(k>=1 || skipTravel) landed();
     } else if(arrive){
-      if(skipTravel || sec-arrive.t0 > 2.0) endArrive();
+      if(skipTravel || sec-arrive.t0 > 3.4) endArrive();
     } else { ms.position.y = msBaseY/lay.sc*.7 + (reduce? 0 : Math.sin(sec*2.2)*.05); }
     if(trav || arrive) camTravel();
     root.updateMatrixWorld(true);

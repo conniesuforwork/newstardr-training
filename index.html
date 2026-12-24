@@ -187,6 +187,13 @@
     .vg-stage{height:auto;min-height:640px;align-self:stretch;}
     .vg-head h1{font-size:25px;}
   }
+  .vg-col-btn{z-index:7;position:absolute;right:0;top:50%;transform:translateY(-50%);background:rgba(255,255,255,.92);border:none;border-radius:14px 0 0 14px;padding:14px 7px;font-size:12px;font-weight:700;color:var(--vg-ink);cursor:pointer;box-shadow:-2px 3px 0 rgba(0,0,0,.08);display:flex;flex-direction:column;align-items:center;gap:6px;}
+  .vg-col-btn span{writing-mode:vertical-rl;letter-spacing:2px;} .vg-col-btn i{font-style:normal;font-size:11px;color:var(--vg-accd);}
+  .vg.col{grid-template-columns:minmax(0,1fr)!important;grid-template-rows:auto!important;grid-template-areas:"stage"!important;}
+  .vg.col .vg-head,.vg.col #vgAccs{display:none!important;}
+  .vg.col .vg-stage{height:min(82vh,860px)!important;min-height:520px!important;}
+  .vg-rp{display:block;width:100%;text-align:left;margin:6px 0 0;padding:10px 14px;border:none;border-radius:14px;background:#fff;font-size:14px;font-weight:700;color:var(--vg-ink);cursor:pointer;box-shadow:0 3px 0 rgba(0,0,0,.07);}
+  .vg-rp em{font-style:normal;color:var(--vg-accd);} .vg-rp.all{background:var(--vg-acc);color:#fff;}
   /* admin page */
   .vga-house{border:1px solid var(--border);border-radius:14px;padding:14px;margin-top:12px;background:#fff;}
   .vga-house h4{margin:0 0 8px;font-size:14px;}
@@ -259,7 +266,7 @@
 .vg-err{position:absolute;left:10px;right:10px;top:46px;z-index:9;background:rgba(190,40,40,.92);color:#fff;font-size:12px;line-height:1.5;border-radius:10px;padding:8px 12px;word-break:break-all;max-height:30%;overflow:auto}
 
 </style>
-<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.188.0/examples/jsm/"}}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Huninn&display=swap" rel="stylesheet"><script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.188.0/examples/jsm/"}}</script>
 </head>
 <body>
 <div id="loginGate" class="login-gate"></div>
@@ -309,7 +316,7 @@ function storageSet(key, value){
 
 /* Shared backend: Google Apps Script + Google Sheet */
 // Shown on the login screen and in the sidebar, so it is easy to tell which build is actually live.
-const APP_VERSION = '2026.12.23-L7 學習村';
+const APP_VERSION = '2026.12.23-L8 學習村';
 const API_URL = 'https://script.google.com/macros/s/AKfycbzECIWlnmrXBzrZUNwLVyxF7geQMGJK-QddoeWCzd5WtEDMdixD3sKhKKKYT2owa5LJcQ/exec';
 let __jsonpCounter = 0;
 function jsonpRequest(params, ms){
@@ -3619,9 +3626,21 @@ function vgSetFlag(uid, cid, key){
 /* ---- 展示模式(只有管理員;只存在這台電腦,不動真實進度、不寫進雲端) ---- */
 function vgDemo(){ if(!isAdmin()) return {mode:'real', unlock:false}; const d = storageGet('lms-vg-demo', null) || {}; return {mode: (d.mode==='none'||d.mode==='all')? d.mode : 'real', unlock: d.unlock===true}; }
 function vgDemoSave(d){ storageSet('lms-vg-demo', d); }
-function vgDemoSet(mode){ const d = vgDemo(); d.mode = mode; vgDemoSave(d); STATE.vgSel = null; render(); }
+function vgDemoSet(mode){ const d = vgDemo(); d.mode = mode; vgDemoSave(d); STATE.vgSel = null; STATE.vgTravQ = null; if(mode!=='none') vgTravSet({}); render(); }
 function vgDemoUnlock(on){ const d = vgDemo(); d.unlock = !!on; vgDemoSave(d); render(); }
-function vgReplayTravel(){ if((STATE.village.islands||[]).length<2){ alert('至少要有 2 座島才有過島動畫'); return; } STATE.vgForceTravel = true; STATE.vgIsl = null; STATE.vgSel = null; render(); }
+function vgReplayTravel(){
+  const c = vgCtx(); if(c.is.length<2){ alert('至少要有 2 座島才有過島動畫'); return; }
+  const rows = c.is.slice(0,-1).map((x,i)=>`<button class="vg-rp" onclick="vgPlayTravel(${i})">⛵ ${escapeHtml(x.island.name)} <em>→</em> ${escapeHtml(c.is[i+1].island.name)}</button>`).join('');
+  const el = document.createElement('div'); el.id = 'vgWd';
+  el.innerHTML = `<div class="vgw"><div class="vgw-h"><b>⛵ 想重看哪一段?</b><button onclick="document.getElementById('vgWd').remove()">關閉</button></div><div class="vgw-note" style="margin:0 0 8px">任選一段重看,或從第一座島開始依序看完(每到一座島,按「回群島」就會接著播下一段)。</div><button class="vg-rp all" onclick="vgPlayTravel(-1)">▶ 從頭依序全部播</button>${rows}</div>`;
+  document.body.appendChild(el);
+}
+function vgPlayTravel(i){
+  const el = document.getElementById('vgWd'); if(el) el.remove();
+  const n = vgCtx().is.length;
+  if(i<0){ STATE.vgTravQ = []; for(let k=1;k<n-1;k++) STATE.vgTravQ.push(k); i = 0; } else STATE.vgTravQ = null;
+  STATE.vgForceTravel = i; STATE.vgIsl = null; STATE.vgSel = null; render();
+}
 function vgDemoBarHtml(){
   if(!isAdmin()) return '';
   const d = vgDemo(); const b = (m,t)=>`<button class="vg-dm ${d.mode===m?'on':''}" onclick="vgDemoSet('${m}')">${t}</button>`;
@@ -3803,7 +3822,7 @@ function renderVillage(){
   if(!c.is.length){
     return `<div class="page-title">🏡 學習村</div><div class="card"><div class="empty">${isAdmin()? '學習村還沒有設定島嶼。請到左邊「學習村設定」建立。' : '目前沒有為你開放的學習村關卡。'}</div></div>`;
   }
-  return `<div class="vg-wrap"><div class="vg" id="vgRoot">
+  return `<div class="vg-wrap"><div class="vg ${vgColOn()?'col':''}" id="vgRoot">
     <div class="vg-head" id="vgHead">${vgHeadHtml(c)}</div>
     <div class="vg-stage" id="vgStage"><div class="vg-labels" id="vgLabels"></div></div>
     <div id="vgAccs" style="display:contents;">${vgAccsHtml(c)}</div>
@@ -3903,7 +3922,10 @@ function vgToggle(id){
   const s = vgOpenState(); s[id] = !s[id]; storageSet('lms-vg-open', s);
   const el = document.getElementById('vgA_'+id); if(el) el.classList.toggle('open', !!s[id]);
 }
+function vgColOn(){ return storageGet('lms-vg-col', false)===true; }
+function vgColToggle(){ storageSet('lms-vg-col', !vgColOn()); render(); }
 function vgSelect(i){
+  if(vgColOn()){ storageSet('lms-vg-col', false); STATE.vgSel = i; render(); return; }
   STATE.vgSel = i;
   const s = vgOpenState(); s.cur = true; storageSet('lms-vg-open', s);
   vgRefreshPanels();
@@ -3998,17 +4020,20 @@ function vgAfterRender(){
   const stage = document.getElementById('vgStage'); if(!stage) return;
   const c = vgCtx(); if(!c.is.length) return;
   if(!vgUserEnsure()){ const ld0 = document.createElement('div'); ld0.className='vg-hint'; ld0.textContent='載入你的學習村…'; stage.appendChild(ld0); return; }
+  const cb = document.createElement('button'); cb.className='vg-col-btn'; cb.innerHTML = vgColOn()? '<i>◀</i><span>展開面板</span>' : '<i>▶</i><span>收合面板</span>'; cb.onclick = vgColToggle; stage.appendChild(cb);
   const btn = document.createElement('button'); btn.className='vg-mode'; btn.textContent = vgPrefer2d()? '改用 3D 小島' : '改用簡易版';
   btn.onclick = vgToggle2d; stage.appendChild(btn);
   if(c.I && c.is.length>1){ const bk = document.createElement('button'); bk.className='vg-back'; bk.textContent='← 回群島'; bk.onclick = vgBack; stage.appendChild(bk); }
   if(vgPrefer2d()){ vgFallbackMount(stage, c); return; }
   const loading = document.createElement('div'); loading.className='vg-hint'; loading.id='vgLoading'; loading.textContent='小島載入中…'; stage.appendChild(loading);
-  vgLoad3d().then(lib=>{
+  const fontP = (()=>{ try{ const txt = (JSON.stringify(c.is.map(x=>x.island))+'').slice(0,3000)+'0123456789'; return Promise.race([document.fonts.load('400 80px Huninn', txt), new Promise(r=>setTimeout(r,2500))]).catch(()=>0); }catch(e){ return Promise.resolve(); } })();
+  Promise.all([vgLoad3d(), fontP]).then(([lib])=>{
     if(STATE.view!=='village' || !document.getElementById('vgStage')) return;
     try{
       let travel = null;
-      if(!c.I && STATE.vgForceTravel){ STATE.vgForceTravel = false; if(c.is.length>1){ let f = 0; c.is.forEach((x,i)=>{ if(x.done && i<c.is.length-1) f = i; }); travel = {from:f, to:f+1, key:'demo'}; } }
-      else if(!c.I && vgDemo().mode==='real'){
+      if(!c.I && (STATE.vgForceTravel==null || STATE.vgForceTravel===false) && STATE.vgTravQ && STATE.vgTravQ.length) STATE.vgForceTravel = STATE.vgTravQ.shift();
+      if(!c.I && STATE.vgForceTravel!=null && STATE.vgForceTravel!==false){ const fv = STATE.vgForceTravel; STATE.vgForceTravel = null; if(c.is.length>1){ let f = 0; if(typeof fv==='number') f = Math.max(0, Math.min(fv, c.is.length-2)); else c.is.forEach((x,i)=>{ if(x.done && i<c.is.length-1) f = i; }); travel = {from:f, to:f+1, key:'demo'}; } }
+      else if(!c.I && vgDemo().mode!=='none'){
         const seen = Object.assign({}, vgTravGet());
         for(let f=0; f<c.is.length-1; f++){
           if(c.is[f].done && !seen[c.is[f].island.id+'>'+c.is[f+1].island.id]){ travel = {from:f, to:f+1, key:c.is[f].island.id+'>'+c.is[f+1].island.id}; break; }
@@ -4379,7 +4404,7 @@ function signV5(text,state,idx,key){
   let t=String(text||'');const ch=[...t];let lines;
   if(ch.length<=5)lines=[t];else if(ch.length<=10)lines=[ch.slice(0,Math.ceil(ch.length/2)).join(''),ch.slice(Math.ceil(ch.length/2)).join('')];else lines=[ch.slice(0,5).join(''),ch.slice(5,9).join('')+'…'];
   const fs=lines.length===1?(ch.length<=4?96:84):76;
-  x.font='900 '+fs+'px "Hiragino Maru Gothic ProN","Arial Rounded MT Bold","Microsoft JhengHei","Noto Sans CJK TC","Noto Sans TC",sans-serif';
+  x.font=fs+'px "Huninn","jf-openhuninn","Hiragino Maru Gothic ProN","Arial Rounded MT Bold","Microsoft JhengHei","Noto Sans CJK TC","Noto Sans TC",sans-serif';
   x.lineJoin='round';x.textAlign='center';x.textBaseline='middle';
   const cy=lines.length===1?142:[112,184][0];
   lines.forEach((ln,i)=>{const y=lines.length===1?146:(i?196:112);x.lineWidth=14;x.strokeStyle='#ffffff';x.strokeText(ln,262,y);x.fillStyle=state==='lock'?'#8a847c':'#5a3a24';x.fillText(ln,262,y)});

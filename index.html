@@ -320,7 +320,7 @@ function storageSet(key, value){
 
 /* Shared backend: Google Apps Script + Google Sheet */
 // Shown on the login screen and in the sidebar, so it is easy to tell which build is actually live.
-const APP_VERSION = '2026.12.25-L9 學習村';
+const APP_VERSION = '2026.12.25-L10 學習村';
 const API_URL = 'https://script.google.com/macros/s/AKfycbzECIWlnmrXBzrZUNwLVyxF7geQMGJK-QddoeWCzd5WtEDMdixD3sKhKKKYT2owa5LJcQ/exec';
 let __jsonpCounter = 0;
 function jsonpRequest(params, ms){
@@ -3630,7 +3630,7 @@ function vgSetFlag(uid, cid, key){
 /* ---- 展示模式(只有管理員;只存在這台電腦,不動真實進度、不寫進雲端) ---- */
 function vgDemo(){ if(!isAdmin()) return {mode:'real', unlock:false}; const d = storageGet('lms-vg-demo', null) || {}; return {mode: (d.mode==='none'||d.mode==='all')? d.mode : 'real', unlock: d.unlock===true}; }
 function vgDemoSave(d){ storageSet('lms-vg-demo', d); }
-function vgDemoSet(mode){ const d = vgDemo(); d.mode = mode; vgDemoSave(d); STATE.vgSel = null; STATE.vgTravQ = null; if(mode!=='none') vgTravSet({}); render(); }
+function vgDemoSet(mode){ const d = vgDemo(); d.mode = mode; vgDemoSave(d); STATE.vgSel = null; STATE.vgTravQ = null; if(mode!=='none') vgTravSet({}); if(mode==='all'){ STATE.vgIsl = null; STATE.vgLeft = 0; } render(); }
 function vgDemoUnlock(on){ const d = vgDemo(); d.unlock = !!on; vgDemoSave(d); render(); }
 function vgReplayTravel(){
   const c = vgCtx(); if(c.is.length<2){ alert('至少要有 2 座島才有過島動畫'); return; }
@@ -3937,8 +3937,8 @@ function vgSelect(i){
   vgSelClass();
   if(__vg && __vg.select) __vg.select(i); else vgFallbackMark();
 }
-function vgEnter(i){ STATE.vgIsl = i; STATE.vgSel = null; STATE.vgFloat = false; render(); }
-function vgBack(){ STATE.vgIsl = null; STATE.vgSel = null; STATE.vgFloat = false; render(); }
+function vgEnter(i){ try{ const x = vgCtx().is[i]; STATE.vgEntDone = !!(x && x.done); }catch(e){ STATE.vgEntDone = false; } STATE.vgIsl = i; STATE.vgSel = null; STATE.vgFloat = false; render(); }
+function vgBack(){ STATE.vgLeft = STATE.vgEntDone? null : STATE.vgIsl; STATE.vgIsl = null; STATE.vgSel = null; STATE.vgFloat = false; render(); }
 
 /* ---- 過關動作 ---- */
 function vgOpenDoc(cid){
@@ -3967,7 +3967,7 @@ function vgSim(cid, key){
   }
   if(msg) vgToast(msg);
   const doneNow = STATE.vgIsl!=null && after[STATE.vgIsl] && after[STATE.vgIsl].done && !before[STATE.vgIsl].done;
-  if(doneNow && after.length>1 && STATE.vgIsl < after.length-1){ STATE.vgIsl = null; STATE.vgSel = null; }
+  if(doneNow && after.length>1 && STATE.vgIsl < after.length-1){ STATE.vgLeft = STATE.vgIsl; STATE.vgIsl = null; STATE.vgSel = null; }
   render();
 }
 
@@ -4042,9 +4042,8 @@ function vgAfterRender(){
       if(!c.I && STATE.vgForceTravel!=null && STATE.vgForceTravel!==false){ const fv = STATE.vgForceTravel; STATE.vgForceTravel = null; if(c.is.length>1){ let f = 0; if(typeof fv==='number') f = Math.max(0, Math.min(fv, c.is.length-2)); else c.is.forEach((x,i)=>{ if(x.done && i<c.is.length-1) f = i; }); travel = {from:f, to:f+1, key:'demo'}; } }
       else if(!c.I && vgDemo().mode!=='none'){
         const seen = Object.assign({}, vgTravGet());
-        for(let f=0; f<c.is.length-1; f++){
-          if(c.is[f].done && !seen[c.is[f].island.id+'>'+c.is[f+1].island.id]){ travel = {from:f, to:f+1, key:c.is[f].island.id+'>'+c.is[f+1].island.id}; break; }
-        }
+        const f = STATE.vgLeft; STATE.vgLeft = null;
+        if(f!=null && f>=0 && f<c.is.length-1 && c.is[f].done && !seen[c.is[f].island.id+'>'+c.is[f+1].island.id]){ travel = {from:f, to:f+1, key:c.is[f].island.id+'>'+c.is[f+1].island.id}; }
         if(travel){ seen[travel.key] = 1; vgTravSet(seen); }
       }
       __vg = vgBuildScene(lib, stage, {mode: c.I? 'island':'arch', islands: c.is, isl: STATE.vgIsl, travel});

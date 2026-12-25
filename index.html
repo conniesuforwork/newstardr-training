@@ -190,7 +190,11 @@
   .vg-col-btn{z-index:7;position:absolute;right:0;top:50%;transform:translateY(-50%);background:rgba(255,255,255,.92);border:none;border-radius:14px 0 0 14px;padding:14px 7px;font-size:12px;font-weight:700;color:var(--vg-ink);cursor:pointer;box-shadow:-2px 3px 0 rgba(0,0,0,.08);display:flex;flex-direction:column;align-items:center;gap:6px;}
   .vg-col-btn span{writing-mode:vertical-rl;letter-spacing:2px;} .vg-col-btn i{font-style:normal;font-size:11px;color:var(--vg-accd);}
   .vg.col{grid-template-columns:minmax(0,1fr)!important;grid-template-rows:auto!important;grid-template-areas:"stage"!important;}
-  .vg.col .vg-head,.vg.col #vgAccs{display:none!important;}
+  .vg.col .vg-head{display:none!important;}
+  .vg.col #vgAccs{display:contents!important;}
+  .vg.col #vgA_map,.vg.col #vgA_team,.vg.col #vgA_cur{display:none!important;}
+  .vg.col.sel #vgA_cur{display:block!important;position:fixed;right:22px;bottom:22px;width:min(400px,calc(100vw - 44px));max-height:68vh;overflow:auto;z-index:60;box-shadow:0 12px 40px rgba(0,0,0,.28);border-radius:18px;background:#fffaf0;}
+  .vg-float-x{z-index:7;position:absolute;left:10px;bottom:10px;background:rgba(255,255,255,.92);border:none;border-radius:14px;padding:6px 12px;font-size:12.5px;font-weight:700;color:var(--vg-ink);cursor:pointer;box-shadow:0 3px 0 rgba(0,0,0,.08);}
   .vg.col .vg-stage{height:min(82vh,860px)!important;min-height:520px!important;}
   .vg-rp{display:block;width:100%;text-align:left;margin:6px 0 0;padding:10px 14px;border:none;border-radius:14px;background:#fff;font-size:14px;font-weight:700;color:var(--vg-ink);cursor:pointer;box-shadow:0 3px 0 rgba(0,0,0,.07);}
   .vg-rp em{font-style:normal;color:var(--vg-accd);} .vg-rp.all{background:var(--vg-acc);color:#fff;}
@@ -316,7 +320,7 @@ function storageSet(key, value){
 
 /* Shared backend: Google Apps Script + Google Sheet */
 // Shown on the login screen and in the sidebar, so it is easy to tell which build is actually live.
-const APP_VERSION = '2026.12.23-L8 學習村';
+const APP_VERSION = '2026.12.25-L9 學習村';
 const API_URL = 'https://script.google.com/macros/s/AKfycbzECIWlnmrXBzrZUNwLVyxF7geQMGJK-QddoeWCzd5WtEDMdixD3sKhKKKYT2owa5LJcQ/exec';
 let __jsonpCounter = 0;
 function jsonpRequest(params, ms){
@@ -3506,8 +3510,8 @@ function vgUserSave(){
     }catch(e){ console.error('學習村個人紀錄儲存失敗', e); }
   }, 900);
 }
-function vgTravGet(){ return VG_CLOUD? ((STATE.vgUser&&STATE.vgUser.trav)||{}) : (storageGet('lms-vg-trav', {})||{}); }
-function vgTravSet(t){ if(VG_CLOUD){ STATE.vgUser.trav = t; vgUserSave(); } else storageSet('lms-vg-trav', t); }
+function vgTravGet(){ if(isAdmin()) return STATE.vgTravSess || (STATE.vgTravSess = {}); return VG_CLOUD? ((STATE.vgUser&&STATE.vgUser.trav)||{}) : (storageGet('lms-vg-trav', {})||{}); }
+function vgTravSet(t){ if(isAdmin()){ STATE.vgTravSess = t; return; } if(VG_CLOUD){ STATE.vgUser.trav = t; vgUserSave(); } else storageSet('lms-vg-trav', t); }
 
 /* ---- 專屬裝飾(每座島 2 件基本款 + 2 件稀有款) ---- */
 const VG_DECOS = {
@@ -3822,7 +3826,7 @@ function renderVillage(){
   if(!c.is.length){
     return `<div class="page-title">🏡 學習村</div><div class="card"><div class="empty">${isAdmin()? '學習村還沒有設定島嶼。請到左邊「學習村設定」建立。' : '目前沒有為你開放的學習村關卡。'}</div></div>`;
   }
-  return `<div class="vg-wrap"><div class="vg ${vgColOn()?'col':''}" id="vgRoot">
+  return `<div class="vg-wrap"><div class="vg ${vgColOn()?'col':''} ${STATE.vgFloat?'sel':''}" id="vgRoot">
     <div class="vg-head" id="vgHead">${vgHeadHtml(c)}</div>
     <div class="vg-stage" id="vgStage"><div class="vg-labels" id="vgLabels"></div></div>
     <div id="vgAccs" style="display:contents;">${vgAccsHtml(c)}</div>
@@ -3922,17 +3926,19 @@ function vgToggle(id){
   const s = vgOpenState(); s[id] = !s[id]; storageSet('lms-vg-open', s);
   const el = document.getElementById('vgA_'+id); if(el) el.classList.toggle('open', !!s[id]);
 }
+function vgSelClass(){ const r = document.getElementById('vgRoot'); if(r) r.classList.toggle('sel', !!STATE.vgFloat); const x = document.getElementById('vgFloatX'); if(x) x.style.display = (vgColOn() && STATE.vgFloat)? '' : 'none'; }
+function vgCloseFloat(){ STATE.vgFloat = false; render(); }
 function vgColOn(){ return storageGet('lms-vg-col', false)===true; }
 function vgColToggle(){ storageSet('lms-vg-col', !vgColOn()); render(); }
 function vgSelect(i){
-  if(vgColOn()){ storageSet('lms-vg-col', false); STATE.vgSel = i; render(); return; }
-  STATE.vgSel = i;
+  STATE.vgSel = i; STATE.vgFloat = true;
   const s = vgOpenState(); s.cur = true; storageSet('lms-vg-open', s);
   vgRefreshPanels();
+  vgSelClass();
   if(__vg && __vg.select) __vg.select(i); else vgFallbackMark();
 }
-function vgEnter(i){ STATE.vgIsl = i; STATE.vgSel = null; render(); }
-function vgBack(){ STATE.vgIsl = null; STATE.vgSel = null; render(); }
+function vgEnter(i){ STATE.vgIsl = i; STATE.vgSel = null; STATE.vgFloat = false; render(); }
+function vgBack(){ STATE.vgIsl = null; STATE.vgSel = null; STATE.vgFloat = false; render(); }
 
 /* ---- 過關動作 ---- */
 function vgOpenDoc(cid){
@@ -4020,6 +4026,7 @@ function vgAfterRender(){
   const stage = document.getElementById('vgStage'); if(!stage) return;
   const c = vgCtx(); if(!c.is.length) return;
   if(!vgUserEnsure()){ const ld0 = document.createElement('div'); ld0.className='vg-hint'; ld0.textContent='載入你的學習村…'; stage.appendChild(ld0); return; }
+  if(vgColOn() && c.I){ const fx = document.createElement('button'); fx.id='vgFloatX'; fx.className='vg-float-x'; fx.textContent='✕ 關閉關卡視窗'; fx.style.display = STATE.vgFloat? '' : 'none'; fx.onclick = vgCloseFloat; stage.appendChild(fx); }
   const cb = document.createElement('button'); cb.className='vg-col-btn'; cb.innerHTML = vgColOn()? '<i>◀</i><span>展開面板</span>' : '<i>▶</i><span>收合面板</span>'; cb.onclick = vgColToggle; stage.appendChild(cb);
   const btn = document.createElement('button'); btn.className='vg-mode'; btn.textContent = vgPrefer2d()? '改用 3D 小島' : '改用簡易版';
   btn.onclick = vgToggle2d; stage.appendChild(btn);
